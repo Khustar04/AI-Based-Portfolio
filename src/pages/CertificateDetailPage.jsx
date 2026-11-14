@@ -83,11 +83,11 @@ export default function CertificateDetailPage() {
             <Calendar size={18} className="text-blue-600" />
             <span className="text-sm font-medium">{certificate.date}</span>
           </div>
-          {certificate.credentialId && (
+          {(certificate.credentialId || certificate.verificationCode) && (
             <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
               <Award size={18} className="text-blue-600" />
               <span className="text-sm font-medium">
-                ID: {certificate.credentialId}
+                ID: {certificate.credentialId || certificate.verificationCode}
               </span>
             </div>
           )}
@@ -95,23 +95,26 @@ export default function CertificateDetailPage() {
 
         {/* Description */}
         <div className="space-y-8">
-          <div>
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-3">
-              Description
-            </h2>
-            <p className="text-gray-600 dark:text-gray-400 leading-relaxed">
-              {certificate.fullDescription}
-            </p>
-          </div>
+          {(certificate.fullDescription || certificate.description || certificate.shortDescription) && (
+            <div>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-3">
+                Description
+              </h2>
+              <p className="text-gray-600 dark:text-gray-400 leading-relaxed whitespace-pre-line">
+                {certificate.fullDescription || certificate.description || certificate.shortDescription}
+              </p>
+            </div>
+          )}
 
           {/* Skills Covered */}
-          {certificate.skillsCovered && (
+          {((certificate.skillsCovered && certificate.skillsCovered.length > 0) ||
+            (certificate.skillsLearned && certificate.skillsLearned.length > 0)) && (
             <div>
               <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
                 Skills & Topics Covered
               </h2>
               <div className="flex flex-wrap gap-2">
-                {certificate.skillsCovered.map((skill) => (
+                {(certificate.skillsCovered || certificate.skillsLearned || []).map((skill) => (
                   <span
                     key={skill}
                     className="px-4 py-2 text-sm font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30 rounded-xl border border-blue-100 dark:border-blue-800/50"
@@ -124,10 +127,10 @@ export default function CertificateDetailPage() {
           )}
 
           {/* Verification */}
-          {certificate.verificationUrl && (
-            <div className="pt-4">
+          {(certificate.verificationUrl || certificate.credentialUrl) && (
+            <div className="pt-4 flex flex-wrap items-center gap-4">
               <Button
-                href={certificate.verificationUrl}
+                href={certificate.verificationUrl || certificate.credentialUrl}
                 variant="primary"
                 icon={ExternalLink}
               >

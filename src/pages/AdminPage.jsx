@@ -528,13 +528,18 @@ export default function AdminPage() {
   // -------------------------------------------------------------
   const [editingCert, setEditingCert] = useState(null);
   const [isCertModalOpen, setIsCertModalOpen] = useState(false);
+  const [isUploadingCertImage, setIsUploadingCertImage] = useState(false);
   const [certForm, setCertForm] = useState({
     title: "",
     organization: "",
     date: "",
     credentialUrl: "",
+    verificationUrl: "",
     verificationCode: "",
+    credentialId: "",
     description: "",
+    fullDescription: "",
+    shortDescription: "",
     skillsLearned: [],
     image: "",
   });
@@ -547,8 +552,12 @@ export default function AdminPage() {
       organization: "",
       date: "",
       credentialUrl: "",
+      verificationUrl: "",
       verificationCode: "",
+      credentialId: "",
       description: "",
+      fullDescription: "",
+      shortDescription: "",
       skillsLearned: [],
       image: "",
     });
@@ -558,34 +567,84 @@ export default function AdminPage() {
 
   const openEditCertModal = (cert) => {
     setEditingCert(cert);
+    const desc = cert.description || cert.fullDescription || cert.shortDescription || "";
+    const credUrl = cert.credentialUrl || cert.verificationUrl || "";
+    const code = cert.verificationCode || cert.credentialId || "";
+    const skills =
+      Array.isArray(cert.skillsLearned) && cert.skillsLearned.length > 0
+        ? [...cert.skillsLearned]
+        : Array.isArray(cert.skillsCovered)
+        ? [...cert.skillsCovered]
+        : [];
+
     setCertForm({
       ...cert,
-      skillsLearned: Array.isArray(cert.skillsLearned) ? [...cert.skillsLearned] : [],
+      title: cert.title || "",
+      organization: cert.organization || "",
+      date: cert.date || "",
+      credentialUrl: credUrl,
+      verificationUrl: credUrl,
+      verificationCode: code,
+      credentialId: code,
+      description: desc,
+      fullDescription: desc,
+      shortDescription: desc,
+      skillsLearned: skills,
+      image: cert.image || "",
     });
     setCertSkillInput("");
     setIsCertModalOpen(true);
   };
 
-  const _handleCertImageUpload = async (e) => {
+  const handleCertImageUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      try {
-        let finalUrl = null;
-        if (cloudStatus?.isConfigured) {
-          finalUrl = await uploadImageFile(file, "certificates");
+    const inputElement = e.target;
+    if (!file) return;
+
+    if (!file.type.startsWith("image/") && !file.name.match(/\.(jpe?g|png|webp|svg|gif|avif)$/i)) {
+      showToast("Please select a valid image file (PNG, JPG, WebP, SVG)", "error");
+      if (inputElement) inputElement.value = "";
+      return;
+    }
+
+    setIsUploadingCertImage(true);
+    try {
+      // 1. Optimize image locally first (max 600x600, quality 0.85) so Base64 preview is immediately available
+      const optimizedDataUrl = await compressImageFile(file, 600, 600, 0.85);
+      setCertForm((prev) => ({ ...prev, image: optimizedDataUrl }));
+
+      let finalUrl = optimizedDataUrl;
+
+      // 2. Try Supabase cloud storage if configured with a 3.5s timeout
+      if (cloudStatus?.isConfigured) {
+        try {
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("Cloud upload timeout")), 3500)
+          );
+          const cloudRes = await Promise.race([
+            uploadImageFile(file, "certificates"),
+            timeoutPromise,
+          ]);
+
+          if (cloudRes && typeof cloudRes === "string" && cloudRes.startsWith("http")) {
+            finalUrl = cloudRes;
+            setCertForm((prev) => ({ ...prev, image: finalUrl }));
+          }
+        } catch (uploadErr) {
+          console.warn("Supabase certificate image upload failed, using local optimized image:", uploadErr.message);
         }
-        if (!finalUrl) {
-          finalUrl = await compressImageFile(file, 600, 600, 0.82);
-        }
-        setCertForm((prev) => ({ ...prev, image: finalUrl }));
-        showToast(
-          cloudStatus?.isConfigured
-            ? "Certificate badge uploaded to Cloud Storage!"
-            : "Certificate badge uploaded!"
-        );
-      } catch {
-        showToast("Failed to process image file", "error");
       }
+
+      showToast(
+        cloudStatus?.isConfigured && finalUrl.startsWith("http")
+          ? "Certificate badge uploaded to Cloud Storage!"
+          : "Certificate badge image optimized & attached!"
+      );
+    } catch {
+      showToast("Failed to process certificate image file", "error");
+    } finally {
+      setIsUploadingCertImage(false);
+      if (inputElement) inputElement.value = "";
     }
   };
 
@@ -612,12 +671,35 @@ export default function AdminPage() {
       showToast("Certificate title is required", "error");
       return;
     }
+
+    const credUrl = (certForm.credentialUrl || certForm.verificationUrl || "").trim();
+    const credId = (certForm.verificationCode || certForm.credentialId || "").trim();
+    const desc = (certForm.description || certForm.fullDescription || certForm.shortDescription || "").trim();
+    const skills = Array.isArray(certForm.skillsLearned) ? certForm.skillsLearned : [];
+
+    const certPayload = {
+      ...certForm,
+      title: certForm.title.trim(),
+      organization: (certForm.organization || "").trim(),
+      date: (certForm.date || "").trim(),
+      image: (certForm.image || "").trim(),
+      description: desc,
+      fullDescription: desc,
+      shortDescription: desc.length > 150 ? desc.slice(0, 147) + "..." : desc,
+      credentialUrl: credUrl,
+      verificationUrl: credUrl,
+      verificationCode: credId,
+      credentialId: credId,
+      skillsLearned: skills,
+      skillsCovered: skills,
+    };
+
     if (editingCert) {
-      updateCertification(editingCert.id, certForm);
-      showToast(`Updated certificate "${certForm.title}"!`);
+      updateCertification(editingCert.id, certPayload);
+      showToast(`Updated certificate "${certPayload.title}"!`);
     } else {
-      addCertification(certForm);
-      showToast(`Added certificate "${certForm.title}"!`);
+      addCertification(certPayload);
+      showToast(`Added certificate "${certPayload.title}"!`);
     }
     setIsCertModalOpen(false);
   };
@@ -1924,67 +2006,139 @@ export default function AdminPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {(certifications || []).map((cert) => (
-                  <div
-                    key={cert.id}
-                    className="bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div>
-                          <h3 className="text-sm md:text-base font-bold text-slate-900 dark:text-white">
-                            {cert.title}
-                          </h3>
-                          <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                            {cert.organization} — {cert.date}
+                {(certifications || []).map((cert) => {
+                  const credUrl = cert.credentialUrl || cert.verificationUrl || "";
+                  const certId = cert.verificationCode || cert.credentialId || "";
+                  const desc = cert.description || cert.fullDescription || cert.shortDescription || "";
+                  const skills =
+                    Array.isArray(cert.skillsLearned) && cert.skillsLearned.length > 0
+                      ? cert.skillsLearned
+                      : Array.isArray(cert.skillsCovered)
+                      ? cert.skillsCovered
+                      : [];
+
+                  return (
+                    <div
+                      key={cert.id}
+                      className="bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between"
+                    >
+                      <div>
+                        {/* Header with Badge Image Thumbnail + Title + Edit/Delete */}
+                        <div className="flex items-start justify-between gap-3 mb-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 overflow-hidden shrink-0">
+                              {cert.image ? (
+                                <img
+                                  src={cert.image}
+                                  alt={cert.title}
+                                  className="w-full h-full object-contain"
+                                  onError={(e) => {
+                                    e.target.style.display = "none";
+                                  }}
+                                />
+                              ) : (
+                                <Award className="w-6 h-6 text-blue-600 dark:text-blue-400" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="text-sm md:text-base font-bold text-slate-900 dark:text-white truncate">
+                                {cert.title}
+                              </h3>
+                              <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 truncate">
+                                {cert.organization} — {cert.date}
+                              </p>
+                              {certId && (
+                                <p className="text-[10px] font-mono font-medium text-slate-400 dark:text-slate-400 mt-0.5">
+                                  ID: {certId}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => openEditCertModal(cert)}
+                              className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg cursor-pointer transition-colors"
+                              title="Edit Certificate"
+                            >
+                              <Edit size={14} />
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`Delete certificate "${cert.title}"?`)) {
+                                  deleteCertification(cert.id);
+                                  showToast("Certificate deleted!");
+                                }
+                              }}
+                              className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg cursor-pointer transition-colors"
+                              title="Delete Certificate"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Description Snippet */}
+                        {desc && (
+                          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mb-3 leading-relaxed">
+                            {desc}
                           </p>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => openEditCertModal(cert)}
-                            className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
-                          >
-                            <Edit size={14} />
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (window.confirm(`Delete certificate "${cert.title}"?`)) {
-                                deleteCertification(cert.id);
-                                showToast("Certificate deleted!");
-                              }
-                            }}
-                            className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg cursor-pointer"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                        )}
+
+                        {/* Skills Tags */}
+                        {skills.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mb-3">
+                            {skills.map((s) => (
+                              <span
+                                key={s}
+                                className="px-2 py-0.5 text-[10px] font-semibold bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-md border border-blue-100 dark:border-blue-800/40"
+                              >
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
-                      {cert.credentialUrl && (
-                        <a
-                          href={cert.credentialUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-semibold text-slate-500 hover:text-blue-600 dark:text-slate-400 inline-flex items-center gap-1 mb-3"
-                        >
-                          <span>Credential Link</span>
-                          <ExternalLink size={12} />
-                        </a>
-                      )}
+                      {/* Bottom Action / Redirect Buttons */}
+                      <div className="pt-3 border-t border-slate-100 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-2 mt-auto">
+                        <div className="flex items-center gap-2">
+                          {credUrl ? (
+                            <a
+                              href={credUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs"
+                              title="Open official verification link in new tab"
+                            >
+                              <span>Verify Credential</span>
+                              <ExternalLink size={12} />
+                            </a>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">No link provided</span>
+                          )}
 
-                      <div className="flex flex-wrap gap-1.5 mt-2">
-                        {(cert.skillsLearned || []).map((s) => (
-                          <span
-                            key={s}
-                            className="px-2 py-0.5 text-[10px] font-semibold bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded"
+                          <a
+                            href={`/certifications/${cert.slug || cert.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 dark:bg-slate-700/60 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors"
+                            title="View certificate details page on site"
                           >
-                            {s}
+                            <Eye size={12} />
+                            <span>Preview</span>
+                          </a>
+                        </div>
+
+                        {cert.image && (
+                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                            <CheckCircle size={11} />
+                            Badge attached
                           </span>
-                        ))}
+                        )}
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -2986,18 +3140,128 @@ export default function AdminPage() {
                 </div>
               </div>
 
+              {/* Certificate Badge / Image */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Certificate Badge / Image (Upload File or Enter Image Path/URL)
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    type="text"
+                    value={certForm.image || ""}
+                    onChange={(e) =>
+                      setCertForm({ ...certForm, image: e.target.value })
+                    }
+                    placeholder="/certifications/badge.svg or https://..."
+                    className="flex-1 px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                  <label
+                    className={`px-4 py-2 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200 dark:border-blue-800 rounded-xl text-xs font-bold text-blue-700 dark:text-blue-300 cursor-pointer flex items-center gap-1.5 transition-colors ${
+                      isUploadingCertImage ? "opacity-60 pointer-events-none" : ""
+                    }`}
+                  >
+                    {isUploadingCertImage ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin text-blue-600 dark:text-blue-400" />
+                        <span>Uploading...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload size={14} />
+                        <span>Upload Badge</span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleCertImageUpload}
+                      disabled={isUploadingCertImage}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {isUploadingCertImage && (
+                  <div className="mt-2.5 p-3 bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/80 rounded-xl flex items-center gap-2.5 text-xs text-blue-700 dark:text-blue-300">
+                    <Loader2 size={15} className="animate-spin text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>Processing and optimizing certificate badge image...</span>
+                  </div>
+                )}
+
+                {certForm.image && (
+                  <div className="mt-3 flex items-center gap-3 p-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl">
+                    <div className="h-14 w-14 rounded-lg bg-white dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
+                      <img
+                        src={certForm.image}
+                        alt="Certificate badge preview"
+                        className="max-h-full max-w-full object-contain"
+                        onError={(e) => {
+                          e.target.style.display = "none";
+                        }}
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                        <CheckCircle size={13} />
+                        Badge image attached
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {certForm.image.startsWith("data:") ? "Local Base64 image" : certForm.image}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCertForm((prev) => ({ ...prev, image: "" }))}
+                      className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors cursor-pointer"
+                      title="Remove badge image"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Certificate Description Field */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Certificate Description / Topics Covered
+                </label>
+                <textarea
+                  rows={3}
+                  value={certForm.description || ""}
+                  onChange={(e) =>
+                    setCertForm({ ...certForm, description: e.target.value })
+                  }
+                  placeholder="e.g. Verified skill assessment certifying core proficiency in Java language syntax, OOP principles, collections framework, and robust exception handling."
+                  className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none resize-y"
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Credential Link URL
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Credential Link URL
+                    </label>
+                    {certForm.credentialUrl && (
+                      <a
+                        href={certForm.credentialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <span>Test Link</span>
+                        <ExternalLink size={11} />
+                      </a>
+                    )}
+                  </div>
                   <input
                     type="url"
                     value={certForm.credentialUrl || ""}
                     onChange={(e) =>
                       setCertForm({ ...certForm, credentialUrl: e.target.value })
                     }
-                    placeholder="https://..."
+                    placeholder="https://www.hackerrank.com/certificates/..."
                     className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>
@@ -3011,7 +3275,7 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setCertForm({ ...certForm, verificationCode: e.target.value })
                     }
-                    placeholder="e.g. AWS-12345"
+                    placeholder="e.g. B18D57AA5337"
                     className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>

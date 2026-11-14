@@ -62,6 +62,7 @@ export default function App() {
                       element={<CertificateDetailPage />}
                     />
                     <Route path="/manage-portfolio" element={<AdminPage />} />
+                    <Route path="/admin" element={<AdminPage />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Routes>
                 </Suspense>

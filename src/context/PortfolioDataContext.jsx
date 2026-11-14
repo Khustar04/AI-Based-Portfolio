@@ -639,18 +639,34 @@ export function PortfolioDataProvider({ children }) {
   const addCertification = async (newCert) => {
     const slug =
       newCert.slug ||
-      newCert.title
+      (newCert.title || "cert")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/(^-|-$)/g, "");
+
+    const skills = Array.isArray(newCert.skillsLearned) && newCert.skillsLearned.length > 0
+      ? newCert.skillsLearned
+      : Array.isArray(newCert.skillsCovered)
+      ? newCert.skillsCovered
+      : [];
+    const desc = (newCert.description || newCert.fullDescription || newCert.shortDescription || "").trim();
+    const credUrl = (newCert.credentialUrl || newCert.verificationUrl || "").trim();
+    const credId = (newCert.verificationCode || newCert.credentialId || "").trim();
 
     const certWithId = {
       ...newCert,
       id: newCert.id || slug || `cert-${Date.now()}`,
       slug,
-      skillsLearned: Array.isArray(newCert.skillsLearned)
-        ? newCert.skillsLearned
-        : [],
+      skillsLearned: skills,
+      skillsCovered: skills,
+      description: desc,
+      fullDescription: newCert.fullDescription || desc,
+      shortDescription: newCert.shortDescription || (desc.length > 150 ? desc.slice(0, 147) + "..." : desc),
+      credentialUrl: credUrl,
+      verificationUrl: credUrl,
+      verificationCode: credId,
+      credentialId: credId,
+      image: newCert.image || "",
     };
     const nextCerts = [...certifications, certWithId];
     setCertificationsState(nextCerts);
@@ -661,17 +677,34 @@ export function PortfolioDataProvider({ children }) {
 
   const updateCertification = async (id, updatedCert) => {
     const targetId = String(id || "").trim();
-    const nextCerts = certifications.map((c) =>
-      String(c.id).trim() === targetId
-        ? {
-            ...c,
-            ...updatedCert,
-            skillsLearned: Array.isArray(updatedCert.skillsLearned)
-              ? updatedCert.skillsLearned
-              : c.skillsLearned || [],
-          }
-        : c
-    );
+    const nextCerts = certifications.map((c) => {
+      if (String(c.id).trim() === targetId) {
+        const skills = Array.isArray(updatedCert.skillsLearned) && updatedCert.skillsLearned.length > 0
+          ? updatedCert.skillsLearned
+          : Array.isArray(updatedCert.skillsCovered) && updatedCert.skillsCovered.length > 0
+          ? updatedCert.skillsCovered
+          : c.skillsLearned || c.skillsCovered || [];
+        const desc = (updatedCert.description || updatedCert.fullDescription || updatedCert.shortDescription || c.description || c.fullDescription || "").trim();
+        const credUrl = (updatedCert.credentialUrl || updatedCert.verificationUrl || c.credentialUrl || c.verificationUrl || "").trim();
+        const credId = (updatedCert.verificationCode || updatedCert.credentialId || c.verificationCode || c.credentialId || "").trim();
+
+        return {
+          ...c,
+          ...updatedCert,
+          skillsLearned: skills,
+          skillsCovered: skills,
+          description: desc,
+          fullDescription: updatedCert.fullDescription || desc,
+          shortDescription: updatedCert.shortDescription || (desc.length > 150 ? desc.slice(0, 147) + "..." : desc),
+          credentialUrl: credUrl,
+          verificationUrl: credUrl,
+          verificationCode: credId,
+          credentialId: credId,
+          image: updatedCert.image !== undefined ? updatedCert.image : c.image || "",
+        };
+      }
+      return c;
+    });
     setCertificationsState(nextCerts);
     saveToStorage(STORAGE_KEYS.CERTIFICATIONS, nextCerts);
     await commitChange({ certifications: nextCerts });
