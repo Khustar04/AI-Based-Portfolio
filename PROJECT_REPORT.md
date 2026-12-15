@@ -17,7 +17,7 @@ Traditional developer portfolios suffer from three major issues:
 ### 💡 The Solution:
 An **AI-First Reactive Portfolio Platform** combining:
 - A conversational AI assistant (**FRIDAY**) backed by Google Gemini 2.5 Flash that answers questions about the candidate in real-time.
-- A **PIN-Protected CMS Control Panel** with zero-downtime updates.
+- A **Supabase Auth and MFA protected CMS Control Panel** with zero-downtime updates.
 - A **3-Layer Real-Time WebSocket Synchronization Engine** backed by Supabase that syncs data across all connected client devices globally without page reload.
 - **Custom Resume PDF Cloud Management** allowing instant resume updates directly to CDN storage.
 
@@ -48,7 +48,7 @@ An **AI-First Reactive Portfolio Platform** combining:
 ## 3. Deep Dive: AI Assistant (FRIDAY) Implementation
 
 ### How It Works:
-1. **LLM Engine**: Powered by Google's latest **Gemini 2.5 Flash** / **Gemini 2.0 Flash** models via REST API with a fallback chain.
+1. The Supabase Edge Function calls Gemini with a server-side key.
 2. **Server-Sent Events (SSE) Streaming**:
    - Uses `streamGenerateContent?alt=sse`.
    - Reads streamed chunks in real-time using `response.body.getReader()` and `TextDecoder`.
@@ -57,12 +57,12 @@ An **AI-First Reactive Portfolio Platform** combining:
    - The entire structured portfolio snapshot (projects, tech stack, certifications, education, bio) is injected dynamically into the system prompt.
    - Guardrails ensure the AI only speaks about Khustar Hussain and refuses off-topic requests (e.g. general recipes, jokes, unrelated homework).
 4. **Multi-Turn Conversation Memory**:
-   - Preserves up to **30 conversational turns** in alternating `{ role: 'user' }` and `{ role: 'model' }` format.
-   - Persisted to local browser storage so session memory survives page navigation.
+   - The request contains up to eight recent messages plus the latest prompt.
+   - Only public conversation history persists in browser storage.
 5. **Admin Action Execution Interceptor**:
    - In Admin Mode, if the user commands *"Add project Streakify with Spring Boot"*, the AI outputs a structured action block:
      `[ACTION: addProject] { "title": "Streakify", "tech": [...] } [/ACTION]`
-   - The client-side parser extracts the JSON payload and invokes Context state mutators, updating the database live.
+   - The client requests confirmation before executing a proposed action. The database checks the verified administrator session independently.
 6. **Smart Offline Knowledge Engine**:
    - If the API key is missing or network drops, a built-in semantic fallback engine handles portfolio and tech questions instantly.
 
@@ -87,8 +87,8 @@ An **AI-First Reactive Portfolio Platform** combining:
 ## 5. Deep Dive: Custom Resume PDF & Asset Cloud Storage
 
 - Replaced fragile client-side PDF generation scripts with direct **Supabase Cloud Storage CDN** integration.
-- When an updated resume PDF is uploaded from the Admin Panel, it uploads to `portfolio-assets/resume/Khustar_Hussain_Resume.pdf` with `upsert: true`.
-- Appends a cache-busting timestamp (`?v=${Date.now()}`) to the public CDN URL to guarantee visitors always download the latest file version.
+- The upload function checks administrator access, MIME type, size and file signature before creating a unique object in the public bucket.
+- Updating a r?sum? publishes a new URL. Old objects remain in storage until explicitly removed.
 
 ---
 
@@ -112,6 +112,6 @@ An **AI-First Reactive Portfolio Platform** combining:
 
 ### Q5: "How do you handle API key security and credentials on the frontend?"
 > **Model Answer:**  
-> *"I followed a dual-credential architecture. For production deployments on Vercel, credentials are read from `import.meta.env`. For dynamic browser sessions, credentials fall back to local storage. Supabase uses Row-Level Security (RLS) policies to protect database tables, and the anon key is restricted to safe read/write operations on designated tables."*
+The deployment uses Supabase Auth, MFA and database policies. Browser settings cannot change the database target. See [SECURITY.md](SECURITY.md) for provisioning and recovery.
 
 ---

@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect } from "react";
+import ResumeImport from "../components/ResumeImport";
+import { extractResume } from "../utils/supabaseClient";
+import { normalizeResume } from "../utils/resumeImport";
+import AdminAccess from "../components/AdminAccess";
+import { useEffect, useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import {
-  Lock,
-  Unlock,
   Eye,
-  EyeOff,
   LogOut,
   ExternalLink,
   Plus,
@@ -30,7 +31,6 @@ import {
   FileText,
 } from "lucide-react";
 import { usePortfolioData } from "../context/PortfolioDataContext";
-import { compressImageFile } from "../utils/imageCompressor";
 import { SKILL_ICON_MAP, SOCIAL_ICON_OPTIONS, resolveSocialIcon } from "../utils/iconMap";
 import Cropper from 'react-easy-crop';
 import { getCroppedImg } from '../utils/cropImage';
@@ -40,19 +40,27 @@ function getResumeFileName(personalInfo) {
     return personalInfo.resumeFileName.trim();
   }
   const url = personalInfo?.resumeUrl;
-  if (!url) return "Khustar_Hussain_Resume.pdf";
-  if (url.startsWith("data:")) return "Khustar_Hussain_Resume.pdf";
+  if (!url) return "Resume.pdf";
+  if (url.startsWith("data:")) return "Resume.pdf";
   try {
     const cleanUrl = url.split("?")[0];
     const parts = cleanUrl.split("/");
     const name = parts[parts.length - 1];
-    return decodeURIComponent(name) || "Khustar_Hussain_Resume.pdf";
+    return decodeURIComponent(name) || "Resume.pdf";
   } catch {
-    return "Khustar_Hussain_Resume.pdf";
+    return "Resume.pdf";
   }
 }
 
 export default function AdminPage() {
+  const { isAdminAuthenticated, adminAccess, logoutAdmin } = usePortfolioData();
+  if (!isAdminAuthenticated) {
+    return <AdminAccess key={adminAccess} access={adminAccess} logout={logoutAdmin} />;
+  }
+  return <AdminDashboard />;
+}
+
+function AdminDashboard() {
   const {
     personalInfo,
     updatePersonalInfo,
@@ -76,24 +84,14 @@ export default function AdminPage() {
     addSocialLink,
     updateSocialLink,
     deleteSocialLink,
-    isAdminAuthenticated,
-    loginAdmin,
     logoutAdmin,
-    changeAdminPin,
-    resetToDefaults,
     exportDataJSON,
     importDataJSON,
-    cloudStatus,
-    connectAndSyncCloud,
     syncNowToCloud,
+    syncError,
     uploadImageFile,
     uploadResumeFile,
   } = usePortfolioData();
-
-  // Auth State
-  const [pinInput, setPinInput] = useState("");
-  const [showPin, setShowPin] = useState(false);
-  const [authError, setAuthError] = useState("");
 
   // Navigation Tab
   const [activeTab, setActiveTab] = useState("profile");
@@ -109,91 +107,73 @@ export default function AdminPage() {
   };
 
   // -------------------------------------------------------------
-  // PIN LOGIN HANDLER
+  // PROFILE FORM STATE
   // -------------------------------------------------------------
-  const handleLogin = (e) => {
-    e.preventDefault();
-    setAuthError("");
-    if (!pinInput.trim()) {
-      setAuthError("Please enter your Admin PIN.");
-      return;
-    }
-    const res = loginAdmin(pinInput);
-    if (!res.success) {
-      setAuthError(res.message || "Invalid PIN. Please try again.");
-    } else {
-      setPinInput("");
-      showToast("Admin Panel unlocked successfully!");
+  const [profileDraft, setProfileDraft] = useState({});
+  useEffect(() => {
+    const openTool = ({ detail }) => {
+      if (!["profile", "resume", "projects", "skills", "certifications", "education", "socials", "settings", "reset", "sync", "import"].includes(detail)) return;
+      const settings = ["reset", "sync", "import"].includes(detail);
+      setActiveTab(settings ? "settings" : detail);
+      requestAnimationFrame(() => {
+        const target = document.querySelector('[data-admin-tool="' + detail + '"]');
+        if (target) {
+          target.scrollIntoView({ block: "center" });
+          target.focus({ preventScroll: true });
+        } else window.scrollTo({ top: 0 });
+      });
+    };
+    const clearPublished = ({ detail }) => setProfileDraft(prev => {
+      const next = { ...prev };
+      for (const field of detail) delete next[field];
+      return next;
+    });
+    window.addEventListener("portfolio:tool", openTool);
+    window.addEventListener("portfolio:published", clearPublished);
+    return () => {
+      window.removeEventListener("portfolio:tool", openTool);
+      window.removeEventListener("portfolio:published", clearPublished);
+    };
+  }, []);
+  const [newTitleInput, setNewTitleInput] = useState("");
+  // Keep unsaved fields while uploads and sync refresh the rest of the profile.
+  const profileForm = {
+    ...personalInfo,
+    titles: Array.isArray(personalInfo?.titles) ? personalInfo.titles : [],
+    ...profileDraft,
+  };
+
+  const confirmSave = async (operation) => {
+    try {
+      await operation;
+      return true;
+    } catch (err) {
+      showToast(err.message || "Could not save changes.", "error");
+      return false;
     }
   };
 
-  // -------------------------------------------------------------
-  // PROFILE FORM STATE
-  // -------------------------------------------------------------
-  const [profileForm, setProfileForm] = useState(() => ({
-    name: personalInfo?.name || "Khustar Hussain",
-    initials: personalInfo?.initials || "KH",
-    titles: Array.isArray(personalInfo?.titles) ? [...personalInfo.titles] : ["Java Developer"],
-    email: personalInfo?.email || "",
-    phone: personalInfo?.phone || "",
-    location: personalInfo?.location || "",
-    bio: personalInfo?.bio || "",
-    shortBio: personalInfo?.shortBio || "",
-    profilePhoto: personalInfo?.profilePhoto || "/portfolio image.jpeg",
-    resumeUrl: personalInfo?.resumeUrl || "/Khustar_Hussain_Resume.pdf",
-    resumeFileName: personalInfo?.resumeFileName || "Khustar_Hussain_Resume.pdf",
-    currentRole: personalInfo?.currentRole || "",
-    lookingFor: personalInfo?.lookingFor || "",
-    yearsOfExperience: personalInfo?.yearsOfExperience || "",
-    github: personalInfo?.github || "",
-    linkedin: personalInfo?.linkedin || "",
-  }));
-  const [newTitleInput, setNewTitleInput] = useState("");
-
-  // Automatically keep Admin input fields in sync when AI or external actions update personalInfo
-  useEffect(() => {
-    if (personalInfo) {
-      setProfileForm({
-        name: personalInfo.name || "Khustar Hussain",
-        initials: personalInfo.initials || "KH",
-        titles: Array.isArray(personalInfo.titles) ? [...personalInfo.titles] : ["Java Developer"],
-        email: personalInfo.email || "",
-        phone: personalInfo.phone || "",
-        location: personalInfo.location || "",
-        bio: personalInfo.bio || "",
-        shortBio: personalInfo.shortBio || "",
-        profilePhoto: personalInfo.profilePhoto || "/portfolio image.jpeg",
-        resumeUrl: personalInfo.resumeUrl || "/Khustar_Hussain_Resume.pdf",
-        resumeFileName: personalInfo.resumeFileName || "Khustar_Hussain_Resume.pdf",
-        currentRole: personalInfo.currentRole || "",
-        lookingFor: personalInfo.lookingFor || "",
-        yearsOfExperience: personalInfo.yearsOfExperience || "",
-        github: personalInfo.github || "",
-        linkedin: personalInfo.linkedin || "",
-      });
-    }
-  }, [personalInfo]);
-
-  const handleProfileSave = (e) => {
+  const handleProfileSave = async (e) => {
     e.preventDefault();
-    updatePersonalInfo(profileForm);
+    if (!await confirmSave(updatePersonalInfo(profileDraft))) return;
+    setProfileDraft({});
     showToast("Profile details updated successfully!");
   };
 
   const handleAddTitle = () => {
     if (newTitleInput.trim()) {
-      setProfileForm((prev) => ({
+      setProfileDraft((prev) => ({
         ...prev,
-        titles: [...(prev.titles || []), newTitleInput.trim()],
+        titles: [...profileForm.titles, newTitleInput.trim()],
       }));
       setNewTitleInput("");
     }
   };
 
   const handleRemoveTitle = (idx) => {
-    setProfileForm((prev) => ({
+    setProfileDraft((prev) => ({
       ...prev,
-      titles: (prev.titles || []).filter((_, i) => i !== idx),
+      titles: profileForm.titles.filter((_, i) => i !== idx),
     }));
   };
 
@@ -201,59 +181,67 @@ export default function AdminPage() {
     const file = e.target.files?.[0];
     if (file) {
       try {
-        let finalUrl = null;
-        if (cloudStatus?.isConfigured) {
-          finalUrl = await uploadImageFile(file, "profile");
-        }
-        if (!finalUrl) {
-          finalUrl = await compressImageFile(file, 600, 600, 0.82);
-        }
-        setProfileForm((prev) => ({ ...prev, profilePhoto: finalUrl }));
-        updatePersonalInfo({ profilePhoto: finalUrl });
-        showToast(
-          cloudStatus?.isConfigured
-            ? "Photo uploaded to Cloud Storage (Visible globally)!"
-            : "Profile photo updated!"
-        );
+        const profilePhoto = await uploadImageFile(file, "profile");
+        await updatePersonalInfo({ profilePhoto });
+        showToast("Profile photo updated!");
       } catch {
         showToast("Failed to process image file", "error");
       }
     }
   };
 
-  const [isUploadingResume, setIsUploadingResume] = useState(false);
+  const [resumeImport, setResumeImport] = useState(null);
+  const reading = useRef(null);
+  const isUploadingResume = Boolean(resumeImport);
 
-  const handleResumeUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      showToast("Please select a valid PDF document (.pdf)", "error");
+  const cancelImport = () => {
+    reading.current?.abort();
+    reading.current = null;
+    setResumeImport(null);
+  };
+
+  useEffect(() => () => reading.current?.abort(), []);
+
+  const handleResumeUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || reading.current) return;
+    if (!file.name.toLowerCase().endsWith(".pdf") || file.type !== "application/pdf" || !file.size || file.size > 5242880) {
+      showToast("Choose a PDF file up to 5 MB.", "error");
       return;
     }
-    const uploadedFileName = file.name;
-    setIsUploadingResume(true);
+    const request = new AbortController();
+    reading.current = request;
+    setResumeImport({ file });
     try {
-      const res = await uploadResumeFile(file);
-      if (res.success) {
-        setProfileForm((prev) => ({
-          ...prev,
-          resumeUrl: res.url,
-          resumeFileName: uploadedFileName,
-        }));
-        updatePersonalInfo({
-          resumeUrl: res.url,
-          resumeFileName: uploadedFileName,
-        });
-        showToast(`Resume "${uploadedFileName}" uploaded & updated successfully!`);
-      } else {
-        showToast(res.message || "Failed to upload resume", "error");
+      const data = normalizeResume(await extractResume(file, request.signal));
+      if (request.signal.aborted) return;
+      if (!Object.keys(data).length) {
+        setResumeImport({ file, error: "No contact details or skills found. You can still publish the PDF alone." });
+        return;
       }
+      setResumeImport({ file, data });
     } catch (err) {
-      showToast(`Resume upload error: ${err.message}`, "error");
-    } finally {
-      setIsUploadingResume(false);
-      e.target.value = "";
+      if (request.signal.aborted) return;
+      if ([401, 403, 413, 415].includes(err.status)) {
+        cancelImport();
+        showToast(err.status === 401 || err.status === 403 ? "Sign in again to import your resume." : "Choose a valid PDF up to 5 MB.", "error");
+        return;
+      }
+      setResumeImport({ file, error: "Could not extract fields. Try again with an unlocked PDF, or publish only the document." });
     }
+  };
+
+  const publishResume = async (selected) => {
+    await uploadResumeFile(resumeImport.file, selected);
+    setProfileDraft((prev) => {
+      const next = { ...prev };
+      delete next.resumeUrl;
+      for (const field of Object.keys(selected.personalInfo || {})) delete next[field];
+      return next;
+    });
+    cancelImport();
+    showToast(Object.keys(selected).length ? "Resume and selected fields published!" : "Resume PDF updated!");
   };
 
   // -------------------------------------------------------------
@@ -262,7 +250,6 @@ export default function AdminPage() {
   const [editingProject, setEditingProject] = useState(null);
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [cropImageSrc, setCropImageSrc] = useState(null);
-  const [cropImageFile, setCropImageFile] = useState(null);
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -334,16 +321,18 @@ export default function AdminPage() {
     if (!file) return;
 
     // Validate image format
-    if (!file.type.startsWith("image/") && !file.name.match(/\.(jpe?g|png|webp|svg|gif|avif)$/i)) {
-      showToast("Please select a valid image file (PNG, JPG, WebP, SVG)", "error");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 3145728) {
+      showToast("Please select a valid image file (PNG, JPG, WebP up to 3 MB)", "error");
       if (inputElement) inputElement.value = "";
       return;
     }
 
     const reader = new FileReader();
     reader.addEventListener("load", () => {
+      setCrop({ x: 0, y: 0 });
+      setZoom(1);
+      setCroppedAreaPixels(null);
       setCropImageSrc(reader.result?.toString() || "");
-      setCropImageFile(file);
       setIsCropModalOpen(true);
       if (inputElement) inputElement.value = "";
     });
@@ -358,49 +347,17 @@ export default function AdminPage() {
     
     try {
       const croppedBlob = await getCroppedImg(cropImageSrc, croppedAreaPixels);
-      const fileExt = cropImageFile?.name?.split('.')?.pop() || 'jpg';
-      const fileToUpload = new File([croppedBlob], `cropped-project.${fileExt}`, { type: "image/jpeg" });
+      const fileToUpload = new File([croppedBlob], "cropped-project.jpg", { type: "image/jpeg" });
 
-      // 1. Optimize image (max 900x600, quality 0.78) for high resolution and low payload (< 40KB)
-      const optimizedDataUrl = await compressImageFile(fileToUpload, 900, 600, 0.78);
-      
-      // Update preview immediately so the user sees their poster without waiting
-      setProjectForm((prev) => ({ ...prev, image: optimizedDataUrl }));
-
-      let finalUrl = optimizedDataUrl;
-
-      // 2. Try Supabase cloud storage if configured with a 3.5s timeout
-      if (cloudStatus?.isConfigured) {
-        try {
-          const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("Cloud upload timeout")), 3500)
-          );
-          const cloudRes = await Promise.race([
-            uploadImageFile(fileToUpload, "projects"),
-            timeoutPromise,
-          ]);
-
-          if (cloudRes && typeof cloudRes === "string" && cloudRes.startsWith("http")) {
-            finalUrl = cloudRes;
-            setProjectForm((prev) => ({ ...prev, image: finalUrl }));
-          }
-        } catch (uploadErr) {
-          console.warn("Supabase project image upload failed, using optimized local data:", uploadErr.message);
-        }
-      }
-
-      showToast(
-        finalUrl?.startsWith("http")
-          ? "Project poster uploaded to Cloud Storage!"
-          : "Project poster attached and optimized successfully!"
-      );
+      const image = await uploadImageFile(fileToUpload, "projects");
+      setProjectForm((prev) => ({ ...prev, image }));
+      showToast("Project poster uploaded.");
     } catch (err) {
       console.error("Project poster upload error:", err);
       showToast("Failed to process image: " + (err.message || "Unknown error"), "error");
     } finally {
       setIsUploadingProjectImage(false);
       setCropImageSrc(null);
-      setCropImageFile(null);
     }
   };
 
@@ -452,10 +409,10 @@ export default function AdminPage() {
     try {
       if (editingProject) {
         await updateProject(editingProject.id, projectForm);
-        showToast(`Updated project "${projectForm.title}"! Changes are live across portfolio.`);
+        showToast(`Updated project "${projectForm.title}"!`);
       } else {
         await addProject(projectForm);
-        showToast(`Added new project "${projectForm.title}"! Changes are live across portfolio.`);
+        showToast(`Added new project "${projectForm.title}"!`);
       }
       setIsProjectModalOpen(false);
     } catch (err) {
@@ -507,17 +464,17 @@ export default function AdminPage() {
     }));
   };
 
-  const handleSkillCatSave = (e) => {
+  const handleSkillCatSave = async (e) => {
     e.preventDefault();
     if (!skillCatForm.title.trim()) {
       showToast("Category title is required", "error");
       return;
     }
     if (editingSkillCat) {
-      updateSkillCategory(editingSkillCat.id, skillCatForm);
+      if (!await confirmSave(updateSkillCategory(editingSkillCat.id, skillCatForm))) return;
       showToast(`Updated skill category "${skillCatForm.title}"!`);
     } else {
-      addSkillCategory(skillCatForm);
+      if (!await confirmSave(addSkillCategory(skillCatForm))) return;
       showToast(`Added skill category "${skillCatForm.title}"!`);
     }
     setIsSkillModalOpen(false);
@@ -601,45 +558,17 @@ export default function AdminPage() {
     const inputElement = e.target;
     if (!file) return;
 
-    if (!file.type.startsWith("image/") && !file.name.match(/\.(jpe?g|png|webp|svg|gif|avif)$/i)) {
-      showToast("Please select a valid image file (PNG, JPG, WebP, SVG)", "error");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 3145728) {
+      showToast("Please select a valid image file (PNG, JPG, WebP up to 3 MB)", "error");
       if (inputElement) inputElement.value = "";
       return;
     }
 
     setIsUploadingCertImage(true);
     try {
-      // 1. Optimize image locally first (max 600x600, quality 0.85) so Base64 preview is immediately available
-      const optimizedDataUrl = await compressImageFile(file, 600, 600, 0.85);
-      setCertForm((prev) => ({ ...prev, image: optimizedDataUrl }));
-
-      let finalUrl = optimizedDataUrl;
-
-      // 2. Try Supabase cloud storage if configured with a 3.5s timeout
-      if (cloudStatus?.isConfigured) {
-        try {
-          const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("Cloud upload timeout")), 3500)
-          );
-          const cloudRes = await Promise.race([
-            uploadImageFile(file, "certificates"),
-            timeoutPromise,
-          ]);
-
-          if (cloudRes && typeof cloudRes === "string" && cloudRes.startsWith("http")) {
-            finalUrl = cloudRes;
-            setCertForm((prev) => ({ ...prev, image: finalUrl }));
-          }
-        } catch (uploadErr) {
-          console.warn("Supabase certificate image upload failed, using local optimized image:", uploadErr.message);
-        }
-      }
-
-      showToast(
-        cloudStatus?.isConfigured && finalUrl.startsWith("http")
-          ? "Certificate badge uploaded to Cloud Storage!"
-          : "Certificate badge image optimized & attached!"
-      );
+      const image = await uploadImageFile(file, "certificates");
+      setCertForm((prev) => ({ ...prev, image }));
+      showToast("Certificate image uploaded.");
     } catch {
       showToast("Failed to process certificate image file", "error");
     } finally {
@@ -665,16 +594,20 @@ export default function AdminPage() {
     }));
   };
 
-  const handleCertSave = (e) => {
+  const handleCertSave = async (e) => {
     e.preventDefault();
+    if (isUploadingCertImage) {
+      showToast("Please wait for the certificate image to finish uploading", "error");
+      return;
+    }
     if (!certForm.title.trim()) {
       showToast("Certificate title is required", "error");
       return;
     }
 
-    const credUrl = (certForm.credentialUrl || certForm.verificationUrl || "").trim();
-    const credId = (certForm.verificationCode || certForm.credentialId || "").trim();
-    const desc = (certForm.description || certForm.fullDescription || certForm.shortDescription || "").trim();
+    const credUrl = certForm.credentialUrl.trim();
+    const credId = certForm.verificationCode.trim();
+    const desc = certForm.description.trim();
     const skills = Array.isArray(certForm.skillsLearned) ? certForm.skillsLearned : [];
 
     const certPayload = {
@@ -695,10 +628,10 @@ export default function AdminPage() {
     };
 
     if (editingCert) {
-      updateCertification(editingCert.id, certPayload);
+      if (!await confirmSave(updateCertification(editingCert.id, certPayload))) return;
       showToast(`Updated certificate "${certPayload.title}"!`);
     } else {
-      addCertification(certPayload);
+      if (!await confirmSave(addCertification(certPayload))) return;
       showToast(`Added certificate "${certPayload.title}"!`);
     }
     setIsCertModalOpen(false);
@@ -741,7 +674,7 @@ export default function AdminPage() {
     setEditingEdu(edu);
     setEduForm({
       ...edu,
-      coursework: Array.isArray(edu.coursework) ? [...edu.coursework] : [],
+      coursework: [...(edu.coursework?.length ? edu.coursework : edu.subjects || [])],
       highlights: Array.isArray(edu.highlights) ? [...edu.highlights] : [],
     });
     setCourseInput("");
@@ -765,17 +698,17 @@ export default function AdminPage() {
     }));
   };
 
-  const handleEduSave = (e) => {
+  const handleEduSave = async (e) => {
     e.preventDefault();
     if (!eduForm.institution.trim()) {
       showToast("Institution name is required", "error");
       return;
     }
     if (editingEdu) {
-      updateEducation(editingEdu.id, eduForm);
+      if (!await confirmSave(updateEducation(editingEdu.id, eduForm))) return;
       showToast(`Updated education at ${eduForm.institution}!`);
     } else {
-      addEducation(eduForm);
+      if (!await confirmSave(addEducation(eduForm))) return;
       showToast(`Added education record!`);
     }
     setIsEduModalOpen(false);
@@ -833,7 +766,7 @@ export default function AdminPage() {
     setIsSocialModalOpen(true);
   };
 
-  const handleSocialSave = (e) => {
+  const handleSocialSave = async (e) => {
     e.preventDefault();
     if (!socialForm.platform.trim() || !socialForm.url.trim()) {
       showToast("Platform and URL are required", "error");
@@ -852,54 +785,28 @@ export default function AdminPage() {
       showInContact: socialForm.showInContact !== false,
     };
     if (editingSocial) {
-      updateSocialLink(targetId, finalSocial);
+      if (!await confirmSave(updateSocialLink(targetId, finalSocial))) return;
       showToast(`Updated ${socialForm.platform} link!`);
     } else {
-      addSocialLink(finalSocial);
+      if (!await confirmSave(addSocialLink(finalSocial))) return;
       showToast(`Added ${socialForm.platform} link!`);
     }
     setIsSocialModalOpen(false);
   };
 
   // -------------------------------------------------------------
-  // SETTINGS: PIN CHANGE, CLOUD DB & BACKUP
-  // -------------------------------------------------------------
-  const [newPin, setNewPin] = useState("");
-  const [confirmPin, setConfirmPin] = useState("");
+  // Settings and backups
   const [importJsonText, setImportJsonText] = useState("");
-  const [supabaseUrlInput, setSupabaseUrlInput] = useState(() => cloudStatus?.url || "");
-  const [supabaseKeyInput, setSupabaseKeyInput] = useState(() => cloudStatus?.key || "");
   const importFileRef = useRef(null);
 
   const [isConnectingCloud, setIsConnectingCloud] = useState(false);
-
-  const handleSaveCloudConfig = async (e) => {
-    e.preventDefault();
-    if (!supabaseUrlInput.trim() || !supabaseKeyInput.trim()) {
-      showToast("Please provide both Supabase URL and Anon Key", "error");
-      return;
-    }
-    setIsConnectingCloud(true);
-    try {
-      const res = await connectAndSyncCloud(supabaseUrlInput, supabaseKeyInput);
-      if (res.success) {
-        showToast(res.message || "Supabase connected! All data synced across all devices.");
-      } else {
-        showToast(res.message || "Connection failed. Please check credentials.", "error");
-      }
-    } catch (err) {
-      showToast(`Connection error: ${err.message}`, "error");
-    } finally {
-      setIsConnectingCloud(false);
-    }
-  };
 
   const handleManualSync = async () => {
     setIsConnectingCloud(true);
     try {
       const res = await syncNowToCloud();
       if (res.success) {
-        showToast("Live data pushed to Supabase Cloud successfully!");
+        showToast("Published data refreshed from Supabase.");
       } else {
         showToast(`Sync failed: ${res.message}`, "error");
       }
@@ -910,130 +817,55 @@ export default function AdminPage() {
     }
   };
 
-  const handlePinChangeSubmit = (e) => {
-    e.preventDefault();
-    if (newPin !== confirmPin) {
-      showToast("PINs do not match", "error");
-      return;
-    }
-    const res = changeAdminPin(newPin);
-    if (res.success) {
-      showToast(res.message);
-      setNewPin("");
-      setConfirmPin("");
-    } else {
-      showToast(res.message, "error");
-    }
-  };
-
   const handleImportFile = (e) => {
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
-      reader.onload = (event) => {
+      reader.onload = async (event) => {
         const text = event.target?.result;
-        const res = importDataJSON(text);
+        const res = await importDataJSON(text);
         if (res.success) {
+          if (res.profileImported) setProfileDraft({});
           showToast(res.message);
         } else {
           showToast(res.message, "error");
         }
       };
+      reader.onerror = () => showToast("Could not read the backup file.", "error");
       reader.readAsText(file);
     }
   };
 
-  const handleImportTextSubmit = (e) => {
+  const handleImportTextSubmit = async (e) => {
     e.preventDefault();
     if (!importJsonText.trim()) return;
-    const res = importDataJSON(importJsonText);
+    const res = await importDataJSON(importJsonText);
     if (res.success) {
       showToast(res.message);
+      if (res.profileImported) setProfileDraft({});
       setImportJsonText("");
     } else {
       showToast(res.message, "error");
     }
   };
 
-  const handleResetConfirm = () => {
-    if (
-      window.confirm(
-        "Are you sure you want to reset all portfolio data to original defaults? All customized additions will be removed."
-      )
-    ) {
-      resetToDefaults();
-      showToast("Reset to defaults completed!");
-    }
+  const handleResetConfirm = async () => {
+    if (!window.confirm("Discard unsaved profile edits and reload the published data from Supabase?")) return;
+    const result = await syncNowToCloud();
+    if (result.success) {
+      setProfileDraft({});
+      showToast("Published data restored.");
+    } else showToast(result.message, "error");
   };
-
-  // =============================================================
-  // LOCK SCREEN (IF NOT AUTHENTICATED)
-  // =============================================================
-  if (!isAdminAuthenticated) {
-    return (
-      <main className="min-h-screen flex items-center justify-center px-6 py-20 relative">
-        <div className="w-full max-w-md bg-white/80 dark:bg-slate-900/80 backdrop-blur-2xl border border-slate-200 dark:border-slate-700/80 rounded-3xl p-8 shadow-2xl shadow-blue-500/10 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white mx-auto flex items-center justify-center mb-6 shadow-lg shadow-blue-500/25">
-            <Lock size={30} />
-          </div>
-
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight mb-2">
-            Portfolio Admin Access
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mb-8 leading-relaxed">
-            Enter your Admin PIN to manage and update your portfolio content in real-time.
-          </p>
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div className="relative">
-              <input
-                type={showPin ? "text" : "password"}
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                placeholder="Enter Admin PIN"
-                autoFocus
-                className="w-full px-4 py-3.5 pr-12 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-center tracking-widest text-lg"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPin(!showPin)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                {showPin ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
-            </div>
-
-            {authError && (
-              <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400">
-                <AlertCircle size={14} />
-                <span>{authError}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white font-bold rounded-xl transition-all shadow-md shadow-blue-500/25 cursor-pointer flex items-center justify-center gap-2"
-            >
-              <Unlock size={18} />
-              <span>Unlock Admin Panel</span>
-            </button>
-          </form>
-
-          <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
-            <Link to="/" className="hover:text-blue-600 flex items-center gap-1">
-              ← Return to Portfolio
-            </Link>
-          </div>
-        </div>
-      </main>
-    );
-  }
 
   // =============================================================
   // MAIN ADMIN DASHBOARD
   // =============================================================
   return (
     <main className="pt-24 pb-20 px-4 md:px-8 max-w-7xl mx-auto min-h-screen">
+      {resumeImport && (
+        <ResumeImport {...resumeImport} onCancel={cancelImport} onPublish={publishResume} />
+      )}
       {/* TOAST NOTIFICATION */}
       {toast.show && (
         <div
@@ -1046,6 +878,12 @@ export default function AdminPage() {
           {toast.type === "error" ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
           <span>{toast.message}</span>
         </div>
+      )}
+
+      {syncError && (
+        <p role="alert" className="mb-4 text-sm text-red-600 dark:text-red-400">
+          Could not sync with Supabase. Check your connection, refresh in Settings &amp; Backup and retry.
+        </p>
       )}
 
       {/* TOP ADMIN BAR */}
@@ -1081,13 +919,12 @@ export default function AdminPage() {
           </Link>
           <button
             onClick={() => {
-              logoutAdmin();
-              showToast("Logged out successfully");
+              void logoutAdmin();
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 text-xs md:text-sm font-semibold rounded-xl transition-all cursor-pointer"
           >
             <LogOut size={14} />
-            <span>Lock</span>
+            <span>Sign out</span>
           </button>
         </div>
       </div>
@@ -1209,6 +1046,7 @@ export default function AdminPage() {
                   <div className="bg-slate-50 dark:bg-slate-800/40 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/60 flex flex-col items-center text-center">
                     <div className="w-28 h-28 rounded-2xl overflow-hidden bg-slate-200 dark:bg-slate-700 mb-4 border-2 border-blue-500/30 relative group shadow-md">
                       <img
+                        key={profileForm.profilePhoto}
                         src={profileForm.profilePhoto}
                         alt="Profile Preview"
                         className="w-full h-full object-cover"
@@ -1222,13 +1060,13 @@ export default function AdminPage() {
                       <span>Upload New Photo</span>
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp"
                         onChange={handlePhotoUpload}
                         className="hidden"
                       />
                     </label>
                     <p className="text-[11px] text-slate-400 mt-2">
-                      Auto-optimized on upload (JPG, PNG, WEBP)
+                      JPG, PNG or WebP up to 3 MB
                     </p>
                   </div>
 
@@ -1241,14 +1079,14 @@ export default function AdminPage() {
                       Resume Document (PDF)
                     </h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
-                      Upload your customized resume PDF. Replaces previous resume and updates the download link live.
+                      Review your contact details and skills from Gemini. Publishing selected skills replaces your entire skills list. Max 5 MB.
                     </p>
 
                     <label className="w-full py-2.5 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 transition-all shadow-md shadow-blue-500/20">
                       {isUploadingResume ? (
                         <>
                           <Loader2 size={14} className="animate-spin" />
-                          <span>Uploading Resume...</span>
+                          <span>Reading resume...</span>
                         </>
                       ) : (
                         <>
@@ -1291,7 +1129,7 @@ export default function AdminPage() {
                         type="text"
                         value={profileForm.name || ""}
                         onChange={(e) =>
-                          setProfileForm({ ...profileForm, name: e.target.value })
+                          setProfileDraft({ ...profileDraft, name: e.target.value })
                         }
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
@@ -1304,7 +1142,7 @@ export default function AdminPage() {
                         type="text"
                         value={profileForm.initials || ""}
                         onChange={(e) =>
-                          setProfileForm({ ...profileForm, initials: e.target.value })
+                          setProfileDraft({ ...profileDraft, initials: e.target.value })
                         }
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
@@ -1320,7 +1158,7 @@ export default function AdminPage() {
                         type="email"
                         value={profileForm.email || ""}
                         onChange={(e) =>
-                          setProfileForm({ ...profileForm, email: e.target.value })
+                          setProfileDraft({ ...profileDraft, email: e.target.value })
                         }
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
@@ -1333,7 +1171,7 @@ export default function AdminPage() {
                         type="text"
                         value={profileForm.phone || ""}
                         onChange={(e) =>
-                          setProfileForm({ ...profileForm, phone: e.target.value })
+                          setProfileDraft({ ...profileDraft, phone: e.target.value })
                         }
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
@@ -1349,7 +1187,7 @@ export default function AdminPage() {
                         type="text"
                         value={profileForm.location || ""}
                         onChange={(e) =>
-                          setProfileForm({ ...profileForm, location: e.target.value })
+                          setProfileDraft({ ...profileDraft, location: e.target.value })
                         }
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
@@ -1362,7 +1200,7 @@ export default function AdminPage() {
                         type="text"
                         value={profileForm.resumeUrl || ""}
                         onChange={(e) =>
-                          setProfileForm({ ...profileForm, resumeUrl: e.target.value })
+                          setProfileDraft({ ...profileDraft, resumeUrl: e.target.value })
                         }
                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
@@ -1426,7 +1264,7 @@ export default function AdminPage() {
                   rows={4}
                   value={profileForm.bio || ""}
                   onChange={(e) =>
-                    setProfileForm({ ...profileForm, bio: e.target.value })
+                    setProfileDraft({ ...profileDraft, bio: e.target.value })
                   }
                   className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
@@ -1440,7 +1278,7 @@ export default function AdminPage() {
                   type="text"
                   value={profileForm.shortBio || ""}
                   onChange={(e) =>
-                    setProfileForm({ ...profileForm, shortBio: e.target.value })
+                    setProfileDraft({ ...profileDraft, shortBio: e.target.value })
                   }
                   className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
@@ -1500,7 +1338,7 @@ export default function AdminPage() {
                         Upload & Update Resume Document (PDF)
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Upload your PDF file to replace the old resume globally in Supabase Cloud Storage.
+                        Review your contact details and skills from Gemini. Publishing selected skills replaces your entire skills list. Max 5 MB.
                       </p>
                     </div>
                   </div>
@@ -1510,7 +1348,7 @@ export default function AdminPage() {
                       {isUploadingResume ? (
                         <>
                           <Loader2 size={14} className="animate-spin" />
-                          <span>Uploading...</span>
+                          <span>Reading resume...</span>
                         </>
                       ) : (
                         <>
@@ -1579,7 +1417,7 @@ export default function AdminPage() {
                       type="text"
                       required
                       value={profileForm.name}
-                      onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                      onChange={(e) => setProfileDraft({ ...profileDraft, name: e.target.value })}
                       className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     />
                   </div>
@@ -1591,8 +1429,8 @@ export default function AdminPage() {
                     <input
                       type="text"
                       value={profileForm.location}
-                      onChange={(e) => setProfileForm({ ...profileForm, location: e.target.value })}
-                      placeholder="e.g. Bhopal, Madhya Pradesh, India"
+                      onChange={(e) => setProfileDraft({ ...profileDraft, location: e.target.value })}
+                      placeholder="City, state, country"
                       className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     />
                   </div>
@@ -1604,7 +1442,7 @@ export default function AdminPage() {
                     <input
                       type="email"
                       value={profileForm.email}
-                      onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
+                      onChange={(e) => setProfileDraft({ ...profileDraft, email: e.target.value })}
                       className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     />
                   </div>
@@ -1616,7 +1454,7 @@ export default function AdminPage() {
                     <input
                       type="text"
                       value={profileForm.phone}
-                      onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                      onChange={(e) => setProfileDraft({ ...profileDraft, phone: e.target.value })}
                       className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     />
                   </div>
@@ -1628,7 +1466,7 @@ export default function AdminPage() {
                     <input
                       type="text"
                       value={profileForm.github}
-                      onChange={(e) => setProfileForm({ ...profileForm, github: e.target.value })}
+                      onChange={(e) => setProfileDraft({ ...profileDraft, github: e.target.value })}
                       className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     />
                   </div>
@@ -1640,7 +1478,7 @@ export default function AdminPage() {
                     <input
                       type="text"
                       value={profileForm.linkedin}
-                      onChange={(e) => setProfileForm({ ...profileForm, linkedin: e.target.value })}
+                      onChange={(e) => setProfileDraft({ ...profileDraft, linkedin: e.target.value })}
                       className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     />
                   </div>
@@ -1700,7 +1538,7 @@ export default function AdminPage() {
                   <textarea
                     rows={4}
                     value={profileForm.bio}
-                    onChange={(e) => setProfileForm({ ...profileForm, bio: e.target.value })}
+                    onChange={(e) => setProfileDraft({ ...profileDraft, bio: e.target.value })}
                     placeholder="Write a concise executive summary of your backend expertise, passion for building scalable web apps, and problem-solving skills..."
                     className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
@@ -1744,7 +1582,7 @@ export default function AdminPage() {
                       </span>
                     </div>
                     <p className="text-sm font-bold text-slate-900 dark:text-white">Featured Projects</p>
-                    <p className="text-[11px] text-slate-400">Streakify, BrightPath...</p>
+                    <p className="text-[11px] text-slate-400">{projects.slice(0, 2).map(p => p.title).join(", ") || "Manage projects"}</p>
                   </button>
 
                   <button
@@ -1759,7 +1597,7 @@ export default function AdminPage() {
                       </span>
                     </div>
                     <p className="text-sm font-bold text-slate-900 dark:text-white">Certifications</p>
-                    <p className="text-[11px] text-slate-400">AWS, HackerRank...</p>
+                    <p className="text-[11px] text-slate-400">{certifications.slice(0, 2).map(c => c.organization).filter(Boolean).join(", ") || "Manage certificates"}</p>
                   </button>
 
                   <button
@@ -1774,7 +1612,7 @@ export default function AdminPage() {
                       </span>
                     </div>
                     <p className="text-sm font-bold text-slate-900 dark:text-white">Education</p>
-                    <p className="text-[11px] text-slate-400">B.Tech & College info</p>
+                    <p className="text-[11px] text-slate-400">Manage education</p>
                   </button>
                 </div>
               </div>
@@ -1892,9 +1730,9 @@ export default function AdminPage() {
                           <span>Edit</span>
                         </button>
                         <button
-                          onClick={() => {
+                          onClick={async () => {
                             if (window.confirm(`Delete project "${proj.title}"?`)) {
-                              deleteProject(proj.id);
+                              if (!await confirmSave(deleteProject(proj.id))) return;
                               showToast(`Project deleted!`);
                             }
                           }}
@@ -1952,9 +1790,9 @@ export default function AdminPage() {
                             <Edit size={14} />
                           </button>
                           <button
-                            onClick={() => {
+                            onClick={async () => {
                               if (window.confirm(`Delete category "${skillCat.title}"?`)) {
-                                deleteSkillCategory(skillCat.id);
+                                if (!await confirmSave(deleteSkillCategory(skillCat.id))) return;
                                 showToast("Skill category deleted!");
                               }
                             }}
@@ -2029,6 +1867,7 @@ export default function AdminPage() {
                             <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 overflow-hidden shrink-0">
                               {cert.image ? (
                                 <img
+                                  key={cert.image}
                                   src={cert.image}
                                   alt={cert.title}
                                   className="w-full h-full object-contain"
@@ -2063,9 +1902,9 @@ export default function AdminPage() {
                               <Edit size={14} />
                             </button>
                             <button
-                              onClick={() => {
+                              onClick={async () => {
                                 if (window.confirm(`Delete certificate "${cert.title}"?`)) {
-                                  deleteCertification(cert.id);
+                                  if (!await confirmSave(deleteCertification(cert.id))) return;
                                   showToast("Certificate deleted!");
                                 }
                               }}
@@ -2200,9 +2039,9 @@ export default function AdminPage() {
                         <span>Edit</span>
                       </button>
                       <button
-                        onClick={() => {
+                        onClick={async () => {
                           if (window.confirm(`Delete education at ${edu.institution}?`)) {
-                            deleteEducation(edu.id);
+                            if (!await confirmSave(deleteEducation(edu.id))) return;
                             showToast("Education record deleted!");
                           }
                         }}
@@ -2294,8 +2133,8 @@ export default function AdminPage() {
                           <Edit size={14} />
                         </button>
                         <button
-                          onClick={() => {
-                            deleteSocialLink(social.id);
+                          onClick={async () => {
+                            if (!await confirmSave(deleteSocialLink(social.id))) return;
                             showToast(`Deleted ${social.platform || "social"} link!`);
                           }}
                           title={`Delete ${social.platform} link`}
@@ -2316,143 +2155,14 @@ export default function AdminPage() {
           {/* ========================================================= */}
           {activeTab === "settings" && (
             <div className="space-y-8 max-w-3xl">
-              {/* Cloud Database & Storage Section (Supabase) */}
-              <div className="bg-slate-50 dark:bg-slate-800/40 p-6 rounded-2xl border border-slate-200 dark:border-slate-700/70">
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
-                      ⚡
-                    </div>
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                        Cloud Database & Storage (Supabase)
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Enables real-time global syncing across all devices and permanent photo hosting.
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`px-3 py-1 text-xs font-bold rounded-full border ${
-                      cloudStatus?.isConfigured
-                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
-                        : "bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-400"
-                    }`}
-                  >
-                    {cloudStatus?.isConfigured
-                      ? "🟢 Cloud Connected (Live Across All Devices)"
-                      : "⚪ Local Browser Mode"}
-                  </span>
-                </div>
-
-                <form onSubmit={handleSaveCloudConfig} className="space-y-4 max-w-xl mt-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Supabase Project URL
-                    </label>
-                    <input
-                      type="url"
-                      value={supabaseUrlInput}
-                      onChange={(e) => setSupabaseUrlInput(e.target.value)}
-                      placeholder="https://xyzcompany.supabase.co"
-                      className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Supabase Anon / Public API Key
-                    </label>
-                    <input
-                      type="password"
-                      value={supabaseKeyInput}
-                      onChange={(e) => setSupabaseKeyInput(e.target.value)}
-                      placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                      className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="submit"
-                      disabled={isConnectingCloud}
-                      className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-emerald-500/20 cursor-pointer flex items-center gap-2"
-                    >
-                      {isConnectingCloud ? (
-                        <>
-                          <Loader2 size={14} className="animate-spin" />
-                          <span>Testing & Syncing...</span>
-                        </>
-                      ) : (
-                        <span>Connect & Sync Cloud</span>
-                      )}
-                    </button>
-
-                    {cloudStatus?.isConfigured && (
-                      <button
-                        type="button"
-                        onClick={handleManualSync}
-                        disabled={isConnectingCloud}
-                        className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-blue-500/20 cursor-pointer flex items-center gap-1.5"
-                      >
-                        <RefreshCw size={14} className={isConnectingCloud ? "animate-spin" : ""} />
-                        <span>Force Sync to Cloud</span>
-                      </button>
-                    )}
-
-                    <a
-                      href="https://supabase.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
-                    >
-                      <span>Supabase Dashboard</span>
-                      <ExternalLink size={12} />
-                    </a>
-                  </div>
-                </form>
-              </div>
-
-              {/* PIN Change Section */}
-              <div className="bg-slate-50 dark:bg-slate-800/40 p-6 rounded-2xl border border-slate-200 dark:border-slate-700/70">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
-                  Change Admin PIN
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                  Set a new PIN code for unlocking the Admin Panel.
-                </p>
-
-                <form onSubmit={handlePinChangeSubmit} className="space-y-4 max-w-md">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      New Admin PIN (Min 4 chars)
-                    </label>
-                    <input
-                      type="password"
-                      value={newPin}
-                      onChange={(e) => setNewPin(e.target.value)}
-                      placeholder="e.g. 8492"
-                      className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Confirm New PIN
-                    </label>
-                    <input
-                      type="password"
-                      value={confirmPin}
-                      onChange={(e) => setConfirmPin(e.target.value)}
-                      placeholder="Re-type new PIN"
-                      className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-blue-500/20 cursor-pointer"
-                  >
-                    Update PIN Code
-                  </button>
-                </form>
-              </div>
+              <section className="rounded-2xl p-6 bg-slate-50 dark:bg-slate-800/40">
+                <h3 className="font-bold">Supabase sync</h3>
+                <p className="text-sm my-3">Only your verified administrator session can publish changes.</p>
+                <button type="button" disabled={isConnectingCloud} data-admin-tool="sync" onClick={handleManualSync}
+                  className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-white">
+                  <RefreshCw size={16} /> Refresh from Supabase
+                </button>
+              </section>
 
               {/* Export & Import Backup */}
               <div className="bg-slate-50 dark:bg-slate-800/40 p-6 rounded-2xl border border-slate-200 dark:border-slate-700/70">
@@ -2486,7 +2196,7 @@ export default function AdminPage() {
                 </div>
 
                 {/* Paste JSON */}
-                <form onSubmit={handleImportTextSubmit} className="space-y-3">
+                <form data-admin-tool="import" tabIndex={-1} onSubmit={handleImportTextSubmit} className="space-y-3">
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                     Or Paste JSON Data Directly:
                   </label>
@@ -2506,22 +2216,22 @@ export default function AdminPage() {
                 </form>
               </div>
 
-              {/* Reset to Original Defaults */}
+              {/* Discard local profile edits */}
               <div className="bg-red-50/50 dark:bg-red-950/20 p-6 rounded-2xl border border-red-200 dark:border-red-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-base font-bold text-red-700 dark:text-red-400 mb-1">
-                    Reset to Code Defaults
+                    Discard unsaved profile edits
                   </h3>
                   <p className="text-xs text-red-600/80 dark:text-red-400/70">
-                    Restore the original portfolio data bundled with the repository.
+                    Reload the saved profile and portfolio from Supabase. This does not overwrite the database.
                   </p>
                 </div>
                 <button
-                  onClick={handleResetConfirm}
+                  data-admin-tool="reset" onClick={handleResetConfirm}
                   className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-red-500/20 flex items-center gap-2 cursor-pointer shrink-0"
                 >
                   <RotateCcw size={15} />
-                  <span>Reset All Data</span>
+                  <span>Restore from Supabase</span>
                 </button>
               </div>
             </div>
@@ -2553,7 +2263,7 @@ export default function AdminPage() {
                 max={3}
                 step={0.1}
                 value={zoom}
-                onChange={(e) => setZoom(e.target.value)}
+                onChange={(e) => setZoom(Number(e.target.value))}
                 className="w-full accent-blue-600"
               />
             </div>
@@ -2562,7 +2272,6 @@ export default function AdminPage() {
                 onClick={() => {
                   setIsCropModalOpen(false);
                   setCropImageSrc(null);
-                  setCropImageFile(null);
                 }}
                 className="px-4 py-2 font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors w-full md:w-auto cursor-pointer"
               >
@@ -2591,6 +2300,7 @@ export default function AdminPage() {
                 {editingProject ? "Edit Project" : "Add New Project"}
               </h2>
               <button
+                disabled={isUploadingProjectImage}
                 onClick={() => setIsProjectModalOpen(false)}
                 className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -2611,7 +2321,7 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setProjectForm({ ...projectForm, title: e.target.value })
                     }
-                    placeholder="e.g. Streakify — Gamified DSA Platform"
+                    placeholder="Project title"
                     className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>
@@ -2657,7 +2367,7 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setProjectForm({ ...projectForm, slug: e.target.value })
                     }
-                    placeholder="e.g. brightpath (auto-generated if empty)"
+                    placeholder="Auto-generated from the project title"
                     className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono text-xs"
                   />
                 </div>
@@ -2728,7 +2438,7 @@ export default function AdminPage() {
                     )}
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       onChange={handleProjectImageUpload}
                       disabled={isUploadingProjectImage}
                       className="hidden"
@@ -2936,6 +2646,7 @@ export default function AdminPage() {
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
+                  disabled={isUploadingProjectImage}
                   onClick={() => setIsProjectModalOpen(false)}
                   className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                 >
@@ -3085,6 +2796,7 @@ export default function AdminPage() {
                 {editingCert ? "Edit Certification" : "Add Certification"}
               </h2>
               <button
+                disabled={isUploadingCertImage}
                 onClick={() => setIsCertModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >
@@ -3104,7 +2816,7 @@ export default function AdminPage() {
                   onChange={(e) =>
                     setCertForm({ ...certForm, title: e.target.value })
                   }
-                  placeholder="e.g. AWS Academy Graduate - AWS Cloud Foundations"
+                  placeholder="Certificate title"
                   className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
               </div>
@@ -3120,7 +2832,7 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setCertForm({ ...certForm, organization: e.target.value })
                     }
-                    placeholder="e.g. Amazon Web Services (AWS)"
+                    placeholder="Issuing organization"
                     className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>
@@ -3173,7 +2885,7 @@ export default function AdminPage() {
                     )}
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       onChange={handleCertImageUpload}
                       disabled={isUploadingCertImage}
                       className="hidden"
@@ -3261,7 +2973,7 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setCertForm({ ...certForm, credentialUrl: e.target.value })
                     }
-                    placeholder="https://www.hackerrank.com/certificates/..."
+                    placeholder="https://example.org/credentials/..."
                     className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>
@@ -3329,12 +3041,14 @@ export default function AdminPage() {
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
+                  disabled={isUploadingCertImage}
                   onClick={() => setIsCertModalOpen(false)}
                   className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
+                  disabled={isUploadingCertImage}
                   type="submit"
                   className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-md shadow-blue-500/20 cursor-pointer"
                 >
@@ -3437,7 +3151,7 @@ export default function AdminPage() {
                     onChange={(e) =>
                       setEduForm({ ...eduForm, location: e.target.value })
                     }
-                    placeholder="e.g. Bhopal, MP"
+                    placeholder="City, state"
                     className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>
@@ -3623,7 +3337,7 @@ export default function AdminPage() {
                   onChange={(e) =>
                     setSocialForm({ ...socialForm, username: e.target.value })
                   }
-                  placeholder="e.g. khustar04"
+                  placeholder="Your username"
                   className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
               </div>

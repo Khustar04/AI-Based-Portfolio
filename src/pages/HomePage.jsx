@@ -1,3 +1,4 @@
+import ExtraSections from "../components/ExtraSections";
 import { useState } from "react";
 import { motion } from "motion/react";
 import HeroSection from "../components/HeroSection";
@@ -31,7 +32,7 @@ export default function HomePage() {
   const emailVal = personalInfo?.email || "";
   const phoneVal = personalInfo?.phone || "";
   const locVal = personalInfo?.location || "";
-  const ghVal = personalInfo?.github || "https://github.com/khustar04";
+  const ghVal = personalInfo?.github || "";
 
   const baseContactItems = [
     locVal && {
@@ -126,7 +127,7 @@ export default function HomePage() {
         <div className="max-w-[1200px] mx-auto px-6 relative z-10">
           <SectionHeading
             title="Featured Projects"
-            subtitle="Production-grade full-stack applications & backend architecture systems"
+            subtitle="Selected work and project details"
           />
 
           {/* Project Grid */}
@@ -161,7 +162,7 @@ export default function HomePage() {
               </button>
             )}
 
-            <a
+            {ghVal && <a
               href={ghVal}
               target="_blank"
               rel="noopener noreferrer"
@@ -170,7 +171,7 @@ export default function HomePage() {
               <GithubIcon size={16} />
               <span>View all repositories on GitHub</span>
               <ExternalLink size={14} />
-            </a>
+            </a>}
           </div>
         </div>
       </section>
@@ -212,7 +213,7 @@ export default function HomePage() {
         <div className="max-w-[1200px] mx-auto px-6">
           <SectionHeading
             title="Education"
-            subtitle="My academic background and computer science qualifications"
+            subtitle="My academic background and qualifications"
           />
           <div className="max-w-2xl mx-auto">
             {safeEdu.map((item, index) => (
@@ -233,6 +234,8 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <ExtraSections sections={personalInfo?.extraSections} />
 
       {/* Centered Contact Section with Perfectly Symmetrical Badges */}
       <section

@@ -97,7 +97,7 @@ export default function Navbar() {
               <source srcSet="/logo.webp" type="image/webp" />
               <img
                 src="/logo.png"
-                alt="Khustar Hussain Logo"
+                alt="Portfolio logo"
                 width="48"
                 height="48"
                 fetchPriority="high"

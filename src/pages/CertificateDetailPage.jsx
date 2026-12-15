@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, ExternalLink, Award, Calendar, Building2 } from "lucide-react";
 import { usePortfolioData } from "../context/PortfolioDataContext";
@@ -5,6 +6,7 @@ import Button from "../components/Button";
 import DecorativeCurves from "../components/DecorativeCurves";
 
 export default function CertificateDetailPage() {
+  const [failedImage, setFailedImage] = useState(null);
   const { slug } = useParams();
   const { certifications } = usePortfolioData();
   const cleanSlug = (slug || "").trim().toLowerCase();
@@ -32,6 +34,7 @@ export default function CertificateDetailPage() {
     );
   }
 
+  const skills = certificate.skillsCovered?.length ? certificate.skillsCovered : certificate.skillsLearned;
   return (
     <main className="pt-24 pb-20 relative">
       <DecorativeCurves variant="corner" className="top-20 right-0 opacity-40" />
@@ -48,24 +51,17 @@ export default function CertificateDetailPage() {
 
         {/* Certificate Preview */}
         <div className="w-full min-h-64 md:min-h-80 max-h-[520px] rounded-2xl overflow-hidden bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-900/20 dark:to-slate-800 mb-8 border border-gray-200 dark:border-slate-700 flex items-center justify-center p-4">
-          <img
-            src={certificate.image}
-            alt={certificate.title}
-            decoding="async"
-            className="max-w-full max-h-[480px] w-auto h-auto object-contain"
-            onError={(e) => {
-              e.target.style.display = "none";
-              e.target.parentElement.innerHTML = `
-                <div class="w-full h-full flex items-center justify-center">
-                  <div class="w-20 h-20 rounded-full bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center">
-                    <svg class="w-10 h-10 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"></path>
-                    </svg>
-                  </div>
-                </div>
-              `;
-            }}
-          />
+          {certificate.image && certificate.image !== failedImage ? (
+            <img
+              src={certificate.image}
+              alt={certificate.title}
+              decoding="async"
+              className="max-w-full max-h-[480px] w-auto h-auto object-contain"
+              onError={() => setFailedImage(certificate.image)}
+            />
+          ) : (
+            <Award size={48} className="text-blue-600" />
+          )}
         </div>
 
         {/* Title */}
@@ -107,14 +103,13 @@ export default function CertificateDetailPage() {
           )}
 
           {/* Skills Covered */}
-          {((certificate.skillsCovered && certificate.skillsCovered.length > 0) ||
-            (certificate.skillsLearned && certificate.skillsLearned.length > 0)) && (
+          {Array.isArray(skills) && skills.length > 0 && (
             <div>
               <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
                 Skills & Topics Covered
               </h2>
               <div className="flex flex-wrap gap-2">
-                {(certificate.skillsCovered || certificate.skillsLearned || []).map((skill) => (
+                {skills.map((skill) => (
                   <span
                     key={skill}
                     className="px-4 py-2 text-sm font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30 rounded-xl border border-blue-100 dark:border-blue-800/50"

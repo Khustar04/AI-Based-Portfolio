@@ -20,14 +20,14 @@ export default function Footer() {
               to="/"
               className="inline-flex items-center gap-3 shrink-0 mb-4 transition-transform hover:scale-105"
             >
-              <img src="/logo.png" alt="Khustar Hussain Logo" className="h-10 md:h-12 w-auto object-contain drop-shadow-md brightness-0 invert" />
+              <img src="/logo.png" alt="Portfolio logo" className="h-10 md:h-12 w-auto object-contain drop-shadow-md brightness-0 invert" />
               <span className="text-xl font-extrabold text-white">{personalInfo.name}</span>
             </Link>
             <p className="text-gray-400 text-xs leading-relaxed max-w-sm">
               {Array.isArray(personalInfo.titles)
                 ? personalInfo.titles.join(" | ")
                 : personalInfo.titles}
-              . Building scalable backends, reliable APIs, and modern responsive applications.
+              {personalInfo.shortBio && <span className="block mt-1">{personalInfo.shortBio}</span>}
             </p>
           </div>
 
@@ -98,7 +98,7 @@ export default function Footer() {
             © {currentYear} {personalInfo.name}. All rights reserved.
           </p>
           <p className="text-gray-400 text-xs flex items-center gap-1">
-            Built By <Heart size={12} className="text-red-400 fill-red-400" /> Khustar
+            Built By <Heart size={12} className="text-red-400 fill-red-400" /> {personalInfo.firstName || personalInfo.name}
           </p>
         </div>
       </div>

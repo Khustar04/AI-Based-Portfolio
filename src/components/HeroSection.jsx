@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Download, ArrowRight, Code2, Sparkles } from "lucide-react";
 import { motion } from "motion/react";
 import { useLenis } from "lenis/react";
@@ -28,16 +29,17 @@ const itemVariants = {
 export default function HeroSection() {
   const { personalInfo } = usePortfolioData();
   const lenis = useLenis();
+  const [failedPhoto, setFailedPhoto] = useState(null);
 
-  const name = personalInfo?.name || "Khustar Hussain";
-  const initials = personalInfo?.initials || name.charAt(0) || "KH";
+  const name = personalInfo?.name || "";
+  const initials = personalInfo?.initials || name.charAt(0);
   const titles = Array.isArray(personalInfo?.titles)
     ? personalInfo.titles
     : personalInfo?.titles
     ? [personalInfo.titles]
-    : ["Java Developer", "Backend Developer"];
+    : [];
   const bio = personalInfo?.bio || "";
-  const photo = personalInfo?.profilePhoto || "/portfolio image.jpeg";
+  const photo = personalInfo?.profilePhoto || "";
 
   return (
     <section
@@ -71,40 +73,37 @@ export default function HeroSection() {
               {/* Glass Frame Container */}
               <div className="w-72 h-80 md:w-84 md:h-[430px] rounded-3xl p-3 bg-white/40 dark:bg-slate-800/40 backdrop-blur-md border border-white/60 dark:border-slate-700/60 shadow-2xl shadow-blue-500/10 relative overflow-hidden transition-transform duration-300 group-hover:scale-[1.01]">
                 <div className="w-full h-full rounded-2xl overflow-hidden bg-gradient-to-br from-blue-50/50 to-blue-100/50 dark:from-slate-800/80 dark:to-slate-900/80 border border-white/40 dark:border-slate-700/40">
-                  <picture>
-                    <source srcSet="/portfolio-image.webp" type="image/webp" />
-                    <img
-                      src={photo}
-                      alt={name}
-                      width="336"
-                      height="430"
-                      fetchPriority="high"
-                      decoding="async"
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        e.target.style.display = "none";
-                        e.target.parentElement.innerHTML = `
-                          <div class="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-blue-50/70 to-blue-100/70 dark:from-slate-800/80 dark:to-slate-900/80 p-6 text-center">
-                            <div class="w-24 h-24 rounded-2xl bg-blue-600/15 dark:bg-blue-500/20 border border-blue-500/30 flex items-center justify-center mb-4 shadow-inner">
-                              <span class="text-4xl font-extrabold text-blue-600 dark:text-blue-400">${initials}</span>
-                            </div>
-                            <span class="text-lg font-bold text-gray-900 dark:text-white">${name}</span>
-                            <span class="text-xs text-blue-600 dark:text-blue-400 font-semibold mt-1">${titles[0] || ""}</span>
-                          </div>
-                        `;
-                      }}
-                    />
-                  </picture>
+                  {!photo || failedPhoto === photo ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
+                      <span className="text-4xl font-extrabold text-blue-600 dark:text-blue-400">{initials}</span>
+                      <span className="text-lg font-bold text-gray-900 dark:text-white">{name}</span>
+                      <span className="text-xs text-blue-600 dark:text-blue-400">{titles[0]}</span>
+                    </div>
+                  ) : (
+                    <picture>
+                      <img
+                        key={photo}
+                        src={photo}
+                        alt={name}
+                        width="336"
+                        height="430"
+                        fetchPriority="high"
+                        decoding="async"
+                        className="w-full h-full object-cover"
+                        onError={() => setFailedPhoto(photo)}
+                      />
+                    </picture>
+                  )}
                 </div>
 
                 {/* Floating Glass Pill Badge on photo */}
-                <div className="absolute bottom-6 left-6 right-6 bg-white/75 dark:bg-slate-900/80 backdrop-blur-md border border-white/80 dark:border-slate-700/70 py-2 px-3.5 rounded-2xl shadow-lg flex items-center justify-between">
+                {personalInfo.lookingFor && <div className="absolute bottom-6 left-6 right-6 bg-white/75 dark:bg-slate-900/80 backdrop-blur-md border border-white/80 dark:border-slate-700/70 py-2 px-3.5 rounded-2xl shadow-lg flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-green-500 animate-pulse" />
-                    <span className="text-[11px] font-semibold text-gray-800 dark:text-gray-200">Open to opportunities</span>
+                    <span className="text-[11px] font-semibold text-gray-800 dark:text-gray-200">{personalInfo.lookingFor}</span>
                   </div>
                   <Code2 size={14} className="text-blue-600 dark:text-blue-400" />
-                </div>
+                </div>}
               </div>
             </motion.div>
           </div>
@@ -156,15 +155,15 @@ export default function HeroSection() {
 
             <motion.div variants={itemVariants} className="flex flex-wrap gap-4">
               <div>
-                <Button
+                {personalInfo.resumeUrl && <Button
                   href={personalInfo.resumeUrl}
-                  download="Khustar_Hussain_Resume.pdf"
+                  download={personalInfo.resumeFileName || "Resume.pdf"}
                   variant="primary"
                   size="lg"
                   icon={Download}
                 >
                   Download Resume
-                </Button>
+                </Button>}
               </div>
               <div>
                 <Button

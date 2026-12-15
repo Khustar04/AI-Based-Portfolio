@@ -1,4 +1,8 @@
-import { useState, useRef, useEffect } from "react";
+import { CHAT_KEY, CHAT_MINUTES, readHistory, saveHistory } from "../utils/chatHistory";
+import { useChatExpiry } from "../utils/useChatExpiry";
+import { suggestedQuestions } from "../utils/portfolioAnswers";
+import AdminStudio from "./AdminStudio";
+import { useState, useRef, useEffect, useEffectEvent } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   X,
@@ -10,84 +14,64 @@ import {
   MoveHorizontal,
   Compass,
   ArrowRight,
-  ShieldCheck,
   Zap,
 } from "lucide-react";
 import {
   streamGeminiResponse,
   generateSmartOfflineResponse,
-  suggestedQuestions,
-  adminSuggestedQuestions,
 } from "../utils/aiAssistant";
 import { usePortfolioData } from "../context/PortfolioDataContext";
 
 export default function AIAssistant() {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { pathname } = useLocation();
   const portfolioData = usePortfolioData();
-  const { personalInfo, isAdminAuthenticated } = portfolioData;
+  const isAdminMode = ["/manage-portfolio", "/admin"].includes(pathname) && portfolioData.isAdminAuthenticated;
+  return <Chat key={String(isAdminMode)} portfolioData={portfolioData} isAdminMode={isAdminMode} />;
+}
 
-  const isAdminMode = location.pathname === "/manage-portfolio" && isAdminAuthenticated;
-
+function Chat({ portfolioData, isAdminMode }) {
+  const navigate = useNavigate();
+  const { personalInfo } = portfolioData;
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("portfolio_ai_chat_history_v1");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed;
-          }
-        }
-      } catch (e) {
-        console.warn("Failed to load chat history:", e);
-      }
-    }
-    return [
-      {
-        role: "assistant",
-        content: isAdminMode
-          ? `⚡ **Admin Command Mode Active!**\n\nHello ${personalInfo?.name || "Khustar"}! I have direct control over your portfolio. You can command me to:\n• *Add a new project with technologies*\n• *Update your bio, email, or phone*\n• *Add or modify skills & certificates*\n• *Export backups or reset data*`
-          : `Hi! I'm ${personalInfo?.firstName || personalInfo?.name || "Khustar"}'s AI Assistant. Ask me anything about his skills, projects, or tell me where you'd like to go on this portfolio! 🚀`,
-      },
-    ];
-  });
+  const [initialDeadline] = useState(() => readHistory()?.expiresAt || 0);
+  const owner = personalInfo.firstName || personalInfo.name;
+  const welcome = owner ? "Hi! I'm " + owner + "'s AI Assistant. Ask me about skills, projects or the portfolio."
+    : "Hi! Ask me about this portfolio.";
+  const [messages, setMessages] = useState(() => (!isAdminMode && readHistory()?.messages)
+    || [{ role: "assistant", content: welcome }]);
 
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Persist conversation history to local storage
-  useEffect(() => {
-    if (messages && messages.length > 0) {
-      try {
-        localStorage.setItem("portfolio_ai_chat_history_v1", JSON.stringify(messages.slice(-40)));
-      } catch {
-        // Ignore quota
-      }
-    }
-  }, [messages]);
+  const request = useRef(null);
+  const { touch, setDeadline, expired } = useChatExpiry(isOpen, initialDeadline, () => {
+    // A newer conversation may have been saved by another tab while this one slept.
+    const current = readHistory();
+    if (!current) saveHistory([], 0);
+    restore(current);
+  });
 
-  // Update greeting when entering/exiting Admin mode
-  useEffect(() => {
-    if (isAdminMode) {
-      setMessages((prev) => {
-        if (prev.length === 1 && prev[0].role === "assistant") {
-          return [
-            {
-              role: "assistant",
-              content: `⚡ **Admin Command Mode Active!**\n\nHello ${personalInfo?.name || "Khustar"}! I have direct control over your portfolio. You can command me to:\n• *Add a new project with technologies*\n• *Update your bio, email, or phone*\n• *Add or modify skills & certificates*\n• *Export backups or reset data*`,
-            },
-          ];
-        }
-        return prev;
-      });
-    }
-  }, [isAdminMode, personalInfo?.name]);
+  function restore(current) {
+    setDeadline(current?.expiresAt || 0);
+    if (isAdminMode) return;
+    request.current?.abort();
+    setIsLoading(false);
+    setInput("");
+    setMessages(current?.messages || [{ role: "assistant", content: welcome }]);
+  }
 
-  // ----------------------------------------------------
+  const restoreSaved = useEffectEvent(() => restore(readHistory()));
+  useEffect(() => {
+    if (!readHistory()) saveHistory([], 0);
+    const sync = event => {
+      if (event.key === CHAT_KEY || event.key === null) restoreSaved();
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+
   // Left-to-Right Horizontal Drag Only (Y-axis is fixed at bottom)
   // ----------------------------------------------------
   const [posX, setPosX] = useState(() => {
@@ -209,11 +193,11 @@ export default function AIAssistant() {
       return;
     }
 
-    navigate(target);
+    if (target.startsWith("/") && !target.startsWith("//")) navigate(target);
   };
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView({ behavior: "instant" });
   };
 
   useEffect(() => {
@@ -228,88 +212,49 @@ export default function AIAssistant() {
     }
   }, [isOpen]);
 
+  useEffect(() => () => request.current?.abort(), []);
+
   const handleSend = async (text = input) => {
     if (!text.trim() || isLoading) return;
 
     const userMessage = text.trim();
     setInput("");
 
-    const currentHistory = [...messages, { role: "user", content: userMessage }];
+    const history = expired() ? [] : messages;
+    const currentHistory = [...history, { role: "user", content: userMessage }];
+    const deadline = touch();
+    saveHistory(currentHistory, deadline);
     setMessages([...currentHistory, { role: "assistant", content: "" }]);
     setIsLoading(true);
 
-    let pendingChunkText = "";
-    let animationFrameId = null;
-
-    const applyAssistantText = (text) => {
-      if (!text) return;
-      pendingChunkText = text;
-      if (!animationFrameId) {
-        animationFrameId = requestAnimationFrame(() => {
-          setMessages((prev) => {
-            const updated = [...prev];
-            if (updated.length > 0 && updated[updated.length - 1].role === "assistant") {
-              updated[updated.length - 1].content = pendingChunkText;
-            }
-            return updated;
-          });
-          animationFrameId = null;
-        });
-      }
+    const controller = new AbortController();
+    request.current = controller;
+    let frame = 0;
+    const render = (content, complete = false) => {
+      if (controller.signal.aborted || Date.now() >= deadline) return;
+      const next = [...currentHistory, { role: "assistant", content }];
+      setMessages(next);
+      if (complete) saveHistory(next, touch());
     };
-
+    const onChunk = content => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => render(content));
+    };
     try {
-      const result = await streamGeminiResponse(
-        userMessage,
-        currentHistory,
-        applyAssistantText,
-        isAdminMode,
-        portfolioData,
-        portfolioData
-      );
-      if (animationFrameId) cancelAnimationFrame(animationFrameId);
-      setMessages((prev) => {
-        const updated = [...prev];
-        if (updated.length > 0 && updated[updated.length - 1].role === "assistant") {
-          updated[updated.length - 1].content = result;
-        }
-        return updated;
-      });
-    } catch (err) {
-      if (animationFrameId) cancelAnimationFrame(animationFrameId);
-      console.warn("AI streaming error, resolving with Smart Knowledge Engine:", err);
-      const smartFallback = generateSmartOfflineResponse(
-        userMessage,
-        portfolioData,
-        isAdminMode,
-        portfolioData
-      );
-      setMessages((prev) => {
-        const updated = [...prev];
-        if (updated.length > 0 && updated[updated.length - 1].role === "assistant") {
-          updated[updated.length - 1].content = smartFallback;
-        }
-        return updated;
-      });
+      const answer = await streamGeminiResponse(userMessage, currentHistory, onChunk, portfolioData,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]));
+      render(answer || generateSmartOfflineResponse(userMessage, portfolioData), true);
+    } catch {
+      render(generateSmartOfflineResponse(userMessage, portfolioData), true);
     } finally {
-      setIsLoading(false);
+      cancelAnimationFrame(frame);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   };
 
   const handleClearChat = () => {
-    setMessages([
-      {
-        role: "assistant",
-        content: isAdminMode
-          ? `⚡ **Admin Command Mode Active!** Ready for your next command or update instruction.`
-          : `Hi! I'm ${personalInfo?.firstName || personalInfo?.name || "Khustar"}'s AI Assistant. How can I help you navigate or answer questions today?`,
-      },
-    ]);
-    try {
-      localStorage.removeItem("portfolio_ai_chat_history_v1");
-    } catch {
-      // Ignore
-    }
+    saveHistory([], 0);
+    restore(null);
   };
 
   const handleKeyDown = (e) => {
@@ -521,7 +466,7 @@ export default function AIAssistant() {
   };
 
   const isRightSide = posX > (typeof window !== "undefined" ? window.innerWidth / 2 : 500);
-  const activeQuestions = isAdminMode ? adminSuggestedQuestions : suggestedQuestions;
+  const activeQuestions = isAdminMode ? [] : suggestedQuestions(portfolioData);
 
   return (
     <>
@@ -575,7 +520,10 @@ export default function AIAssistant() {
         )}
       </div>
 
-      {/* Chat Panel */}
+      {isAdminMode ? (
+        <AdminStudio data={portfolioData} open={isOpen} close={() => setIsOpen(false)} />
+      ) : (
+      /* Visitor chat */
       <div
         style={{
           position: "fixed",
@@ -594,39 +542,27 @@ export default function AIAssistant() {
         <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-3xl shadow-2xl border border-white/80 dark:border-slate-700/60 overflow-hidden flex flex-col h-full">
           {/* Header */}
           <div
-            className={`px-5 py-3.5 flex items-center justify-between text-white shadow-sm transition-colors shrink-0 ${
-              isAdminMode
-                ? "bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-900 border-b border-amber-500/30"
-                : "bg-blue-600"
-            }`}
+            className={`px-5 py-3.5 flex items-center justify-between text-white shadow-sm transition-colors shrink-0 bg-blue-600`}
           >
             <div className="flex items-center gap-3">
               <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shadow-inner ${
-                  isAdminMode ? "bg-amber-500/20 border border-amber-400/40 text-amber-400" : "bg-white/20 text-white"
-                }`}
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shadow-inner bg-white/20 text-white`}
               >
-                {isAdminMode ? <ShieldCheck size={20} /> : <Sparkles size={18} />}
+                <Sparkles size={18} />
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
                   <p className="font-bold text-sm">
-                    {isAdminMode ? "FRIDAY (ADMIN COMMAND)" : "FRIDAY"}
+                    FRIDAY
                   </p>
                   <span
-                    className={`px-1.5 py-0.2 rounded text-[10px] font-bold tracking-wide ${
-                      isAdminMode
-                        ? "bg-amber-400/20 text-amber-300 border border-amber-400/40"
-                        : "bg-blue-500/60 text-white"
-                    }`}
+                    className={`px-1.5 py-0.2 rounded text-[10px] font-bold tracking-wide bg-blue-500/60 text-white`}
                   >
-                    {isAdminMode ? "⚡ Full Access" : "Fast AI ⚡"}
+                    Fast AI ⚡
                   </span>
                 </div>
                 <p className="text-blue-100 text-xs">
-                  {isAdminMode
-                    ? "Direct portfolio management commands active"
-                    : "Ask questions or jump to any section"}
+                  Chat clears after {CHAT_MINUTES} min of inactivity
                 </p>
               </div>
             </div>
@@ -650,8 +586,7 @@ export default function AIAssistant() {
           </div>
 
           {/* Quick Section Jump Bar (Public Mode Only) */}
-          {!isAdminMode && (
-            <div className="px-3 py-2 bg-blue-50/70 dark:bg-slate-800/80 border-b border-blue-100/50 dark:border-slate-700/60 flex items-center gap-1.5 overflow-x-auto text-[11px] no-scrollbar shrink-0">
+          <div className="px-3 py-2 bg-blue-50/70 dark:bg-slate-800/80 border-b border-blue-100/50 dark:border-slate-700/60 flex items-center gap-1.5 overflow-x-auto text-[11px] no-scrollbar shrink-0">
               <span className="text-gray-500 dark:text-gray-400 font-semibold flex items-center gap-1 shrink-0 pl-1">
                 <Compass size={12} className="text-blue-600 dark:text-blue-400" />
                 <span>Jump:</span>
@@ -672,7 +607,6 @@ export default function AIAssistant() {
                 </button>
               ))}
             </div>
-          )}
 
           {/* Messages Container */}
           <div className="flex-1 overflow-y-auto min-h-0 px-4 py-4 space-y-4 bg-slate-50/60 dark:bg-slate-900/50 text-slate-800 dark:text-slate-200">
@@ -688,15 +622,11 @@ export default function AIAssistant() {
                   className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 shadow-xs ${
                     msg.role === "user"
                       ? "bg-blue-600 text-white"
-                      : isAdminMode
-                      ? "bg-amber-50 dark:bg-slate-900 border border-amber-400/80 text-amber-600 dark:text-amber-400"
                       : "bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-blue-600 dark:text-blue-400"
                   }`}
                 >
                   {msg.role === "user" ? (
                     <User size={14} />
-                  ) : isAdminMode ? (
-                    <Zap size={14} className="fill-amber-500 text-amber-500" />
                   ) : (
                     <img src="/ai-icon.svg" alt="AI" className="w-4 h-4" />
                   )}
@@ -707,25 +637,23 @@ export default function AIAssistant() {
                   className={`max-w-[84%] px-4 py-3 rounded-2xl text-xs md:text-sm leading-relaxed shadow-sm ${
                     msg.role === "user"
                       ? "bg-blue-600 text-white rounded-br-sm shadow-blue-500/20"
-                      : isAdminMode
-                      ? "bg-white dark:bg-slate-800/95 border border-indigo-100 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 rounded-bl-sm shadow-sm"
                       : "bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700/80 text-slate-800 dark:text-slate-200 rounded-bl-sm shadow-xs"
                   }`}
                 >
                   {msg.content ? (
                     msg.role === "assistant" ? (
-                      renderMessageContent(msg.content)
+                      renderMessageContent(i === 0 && messages.length === 1 ? welcome : msg.content)
                     ) : (
                       msg.content
                     )
                   ) : (
                     <div className="flex items-center gap-2 py-1 text-xs text-slate-500 dark:text-slate-400 font-medium">
                       <div className="flex gap-1 items-center">
-                        <div className={`w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0ms] ${isAdminMode ? "bg-amber-500" : "bg-blue-600 dark:bg-blue-400"}`} />
-                        <div className={`w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:150ms] ${isAdminMode ? "bg-amber-500" : "bg-blue-600 dark:bg-blue-400"}`} />
-                        <div className={`w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:300ms] ${isAdminMode ? "bg-amber-500" : "bg-blue-600 dark:bg-blue-400"}`} />
+                        <div className={`w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:0ms] bg-blue-600 dark:bg-blue-400`} />
+                        <div className={`w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:150ms] bg-blue-600 dark:bg-blue-400`} />
+                        <div className={`w-1.5 h-1.5 rounded-full animate-bounce [animation-delay:300ms] bg-blue-600 dark:bg-blue-400`} />
                       </div>
-                      <span className="text-[11px] animate-pulse font-medium">{isAdminMode ? "Processing command..." : "Thinking..."}</span>
+                      <span className="text-[11px] animate-pulse font-medium">Thinking...</span>
                     </div>
                   )}
                 </div>
@@ -739,18 +667,14 @@ export default function AIAssistant() {
           {messages.length <= 2 && (
             <div className="px-4 py-2.5 bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 max-h-32 overflow-y-auto shrink-0">
               <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                <span>{isAdminMode ? "⚡ Suggested Admin Commands:" : "💡 Suggested questions:"}</span>
+                <span>💡 Suggested questions:</span>
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {activeQuestions.map((q) => (
                   <button
                     key={q}
                     onClick={() => handleSend(q)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer border text-left ${
-                      isAdminMode
-                        ? "bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-700/50 dark:text-amber-300"
-                        : "bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 border-blue-200 dark:border-blue-800/40 text-blue-700 dark:text-blue-300"
-                    }`}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer border text-left bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 border-blue-200 dark:border-blue-800/40 text-blue-700 dark:text-blue-300`}
                   >
                     {q}
                   </button>
@@ -765,14 +689,13 @@ export default function AIAssistant() {
               <input
                 ref={inputRef}
                 id="ai-assistant-input"
+                maxLength={1600}
                 name="ai-assistant-prompt"
                 aria-label="Ask AI Assistant"
                 autoComplete="off"
                 type="text"
                 placeholder={
-                  isAdminMode
-                    ? "Give an admin command (e.g. 'Add project X with tech Y')..."
-                    : "Ask anything or 'take me to projects'..."
+                  "Ask anything or 'take me to projects'..."
                 }
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -783,11 +706,7 @@ export default function AIAssistant() {
                 onClick={() => handleSend()}
                 aria-label="Send message"
                 disabled={!input.trim() || isLoading}
-                className={`w-10 h-10 rounded-xl flex items-center justify-center text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-md ${
-                  isAdminMode
-                    ? "bg-gradient-to-tr from-amber-500 to-indigo-600 hover:from-amber-600 hover:to-indigo-700 shadow-amber-500/20"
-                    : "bg-blue-600 hover:bg-blue-700 shadow-blue-500/20"
-                }`}
+                className={`w-10 h-10 rounded-xl flex items-center justify-center text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-md bg-blue-600 hover:bg-blue-700 shadow-blue-500/20`}
               >
                 {isLoading ? (
                   <Loader2 size={16} className="animate-spin" />
@@ -799,6 +718,7 @@ export default function AIAssistant() {
           </div>
         </div>
       </div>
+      )}
     </>
   );
 }

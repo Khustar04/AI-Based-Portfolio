@@ -33,45 +33,34 @@ export default function ContactForm() {
     setStatus("loading");
     setErrorMessage("");
 
-    const googleSheetUrl = import.meta.env.VITE_GOOGLE_SHEET_URL;
+    const googleSheetUrl = import.meta.env.VITE_GOOGLE_SHEET_URL?.trim();
+    if (!googleSheetUrl) {
+      setStatus("error");
+      setErrorMessage("The contact form is unavailable. Please email directly.");
+      return;
+    }
 
     try {
-      if (googleSheetUrl && googleSheetUrl.trim() !== "") {
-        const formPayload = new FormData();
-        formPayload.append("name", formData.name.trim());
-        formPayload.append("email", formData.email.trim());
-        formPayload.append("subject", formData.subject.trim());
-        formPayload.append("message", formData.message.trim());
-        formPayload.append("timestamp", new Date().toLocaleString());
-
-        // Fast background dispatch with keepalive
-        const fetchPromise = fetch(googleSheetUrl, {
-          method: "POST",
-          body: formPayload,
-          mode: "no-cors",
-          keepalive: true,
-        }).catch((err) => {
-          console.warn("Background submission note:", err);
-        });
-
-        // Fast 400ms tactile feedback so the user gets an instant snappy response
-        await Promise.race([
-          fetchPromise,
-          new Promise((resolve) => setTimeout(resolve, 400)),
-        ]);
-      } else {
-        // Fast simulation when URL is not configured
-        await new Promise((resolve) => setTimeout(resolve, 350));
+      const formPayload = new FormData();
+      for (const [key, value] of Object.entries(formData)) {
+        formPayload.append(key, value.trim());
       }
+      formPayload.append("timestamp", new Date().toLocaleString());
+
+      const response = await fetch(googleSheetUrl, {
+        method: "POST",
+        body: formPayload,
+        mode: "no-cors",
+        signal: AbortSignal.timeout(20000),
+      });
+      if (response.type !== "opaque" && !response.ok) throw new Error("Submission failed");
 
       setStatus("success");
       setFormData({ name: "", email: "", subject: "", message: "" });
-      setTimeout(() => setStatus("idle"), 6000);
     } catch (error) {
       console.error("Submission error:", error);
       setStatus("error");
       setErrorMessage("Failed to send your message. Please try again or email directly.");
-      setTimeout(() => setStatus("idle"), 6000);
     }
   };
 
@@ -98,10 +87,10 @@ export default function ContactForm() {
             <CheckCircle2 size={32} className="text-green-600 dark:text-green-400" />
           </div>
           <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
-            Message Sent Successfully!
+            Message submitted
           </h3>
           <p className="text-gray-600 dark:text-gray-300 text-sm max-w-sm mx-auto mb-6">
-            Thank you for reaching out. Your message has been recorded and emailed to Khustar. I will get back to you shortly!
+            Your request was sent. Delivery could not be confirmed. For urgent messages, please email directly.
           </p>
           <button
             onClick={() => setStatus("idle")}
@@ -125,6 +114,7 @@ export default function ContactForm() {
                 placeholder="Name"
                 value={formData.name}
                 onChange={handleChange}
+                disabled={status === "loading"}
                 className={inputClasses("name")}
               />
               {errors.name && (
@@ -143,6 +133,7 @@ export default function ContactForm() {
                 placeholder="John04@example.com"
                 value={formData.email}
                 onChange={handleChange}
+                disabled={status === "loading"}
                 className={inputClasses("email")}
               />
               {errors.email && (
@@ -159,9 +150,10 @@ export default function ContactForm() {
               id="contact-subject"
               type="text"
               name="subject"
-              placeholder="Java Developer Role / Project Inquiry"
+              placeholder="Role or project inquiry"
               value={formData.subject}
               onChange={handleChange}
+              disabled={status === "loading"}
               className={inputClasses("subject")}
             />
             {errors.subject && (
@@ -176,10 +168,11 @@ export default function ContactForm() {
             <textarea
               id="contact-message"
               name="message"
-              placeholder="Hi Khustar, I came across your portfolio and would like to discuss..."
+              placeholder="Hi, I came across your portfolio and would like to discuss..."
               rows={4}
               value={formData.message}
               onChange={handleChange}
+              disabled={status === "loading"}
               className={`${inputClasses("message")} resize-none`}
             />
             {errors.message && (

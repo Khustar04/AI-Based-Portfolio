@@ -11,7 +11,7 @@
 
 <p align="center">
   <b>A state-of-the-art, full-stack reactive developer portfolio engineered for Khustar Hussain.</b><br/>
-  Featuring real-time multi-device Supabase cloud sync, Google Gemini 2.5 Flash streaming AI assistant (FRIDAY), PIN-protected CMS control panel, custom resume PDF cloud storage, and glassmorphic UI.
+  Featuring real-time multi-device Supabase cloud sync, Google Gemini streaming AI assistant (FRIDAY), MFA-protected CMS control panel, custom resume PDF cloud storage, and glassmorphic UI.
 </p>
 
 [Explore Features](#-key-features) • [Architecture](#-system-architecture) • [AI Integration](#-ai-assistant-friday-engineering) • [Getting Started](#-getting-started) • [Deployment](#-deployment-guide)
@@ -22,25 +22,25 @@
 
 ## 🌟 Key Features
 
-### 🤖 1. FRIDAY — Embedded Gemini 2.5 Flash AI Assistant
+### 🤖 1. FRIDAY — Embedded Gemini AI Assistant
 - **SSE Real-Time Streaming**: Token-by-token response streaming using Native `ReadableStream` & SSE for 0 latency perceived response.
-- **Deep Multi-Turn Context Memory**: Retains 30 conversational turns with persistent browser session memory.
+- Both chats clear after 60 minutes without a new message. Opening the panel does not extend the deadline. Visitor history is stored locally with its expiry and checked again on reopening. Admin chat and unpublished drafts stay in memory and also clear on logout. Adjust CHAT_MINUTES in src/utils/chatHistory.js.
 - **Strict Portfolio-Oriented Guardrails**: Accurately explains Khustar's skills, projects, and architecture; rejects off-topic queries gracefully.
-- **Autonomous Admin Command Interceptor**: In Admin mode, converts natural language instructions into portfolio actions (`[ACTION: updateProject]`, `[ACTION: addSkill]`).
+- Admin mode requires verified MFA and asks for confirmation before applying AI-generated changes.
 - **Offline Smart Knowledge Fallback**: Seamless fallback engine when API keys are unconfigured or offline.
 
 ### ⚡ 2. 3-Layer Real-Time Multi-Device Synchronization
-- **Supabase WebSocket Broadcast**: Instant zero-reload state updates across all visitor devices worldwide without database locks.
-- **PostgreSQL Database Storage**: Persistent storage in Supabase PostgreSQL JSONB payload.
-- **Tab Visibility & Focus Heartbeat**: Automatic silent hydration when a user switches tabs or wakes up mobile devices.
-- **Local Multi-Tab Sync**: Zero-ms instant sync between tabs on the same device using `BroadcastChannel`.
+- The only published source is the JSONB payload of the main_portfolio row in Supabase portfolio_data. Initialize that row before serving the site. The UI and both assistants use the same data. No bundled profile or browser portfolio cache is used when a read fails.
+- The admin panel updates the loaded revision and displays the row returned by Supabase. If another editor has saved a newer revision, refresh and review before retrying.
+- Realtime, tab notifications, focus, network recovery and a one-minute visible-tab refresh trigger fresh database reads. Notifications never supply content directly.
 
-### 🎛️ 3. Full-Featured PIN-Protected CMS Admin Panel (`/manage-portfolio`)
+### 🎛️ 3. Full-Featured MFA-Protected CMS Admin Panel (`/manage-portfolio`)
 - **Profile & Bio Manager**: Real-time editor for titles, bio, location, contact, and experience.
 - **Project Case Study Manager**: Add, edit, reorder, or delete projects with live tags, GitHub URLs, problem statements, and solutions.
 - **Skills & Tech Stack Manager**: Categorized skill management with instant updates.
 - **Certificates & Education Timelines**: Manage credential URLs, skills learned, institutions, and dates.
-- **Custom Resume PDF Cloud Storage**: Upload custom `.pdf` files directly to Supabase Storage bucket with cache-busting CDN links (replaces obsolete generator scripts).
+- **Resume auto-fill** - Select a PDF up to 5 MB from Profile & Bio or Edit Resume Page. The authenticated Edge Function sends it to Gemini. Review the name, phone, location and resume skills, edit values or deselect entries, then choose **Publish PDF & fields**. Selected skills replace the entire Skills section, including manually added skills. Duplicates are removed across categories. If no skills are found or selected, existing skills stay unchanged. Blank contact fields keep existing values. Projects, certifications and other sections remain manual. **Publish PDF only** replaces the download without applying suggestions. Cancel closes the preview without publishing. Published PDFs are public.
+- **Custom Resume PDF Cloud Storage**: Upload custom `.pdf` files through the verified Edge Function to Supabase Storage with cache-busting CDN links (replaces obsolete generator scripts).
 - **JSON Backup & Restore**: One-click full portfolio backup export and import.
 
 ### 🎨 4. Ultra-Smooth Glassmorphic UI/UX
@@ -55,14 +55,14 @@
 ```mermaid
 graph TD
     A[Client Browser / Mobile Visitor] -->|React 18 + Vite SPA| B[Portfolio State Context]
-    B <-->|WebSocket Realtime Broadcast| C[Supabase Cloud Realtime Channel]
-    B <-->|PostgreSQL JSONB Upsert/Fetch| D[Supabase Database]
+    B <-->|Postgres Changes| C[Supabase Cloud Realtime Channel]
+    B <-->|PostgreSQL JSONB Update/Fetch| D[Supabase Database]
     B <-->|PDF / Image CDN URL| E[Supabase Storage Bucket]
     
-    F[Admin Panel /manage-portfolio] -->|PIN Authenticated| B
+    F[Admin Panel /manage-portfolio] -->|Supabase Auth + MFA| B
     
-    G[AI Assistant FRIDAY] -->|SSE Stream 2048 Tokens| H[Google Gemini 2.5 Flash API]
-    G -->|Fallback Engine| I[Local Smart Knowledge Graph]
+    G[AI Assistant FRIDAY] -->|Supabase Edge Function + SSE| H[Google Gemini API]
+    G -->|Profile questions| I[Published Supabase snapshot]
     G -.->|Action Interceptor| B
 ```
 
@@ -71,14 +71,12 @@ graph TD
 ## 🧠 AI Assistant (FRIDAY) Engineering
 
 ### Technical Highlights
-1. **Streaming Protocol**: Implements `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse` with `TextDecoder` and chunk buffer processing.
-2. **Context Window Management**: Structures multi-turn conversation arrays ensuring strictly alternating `user` and `model` role turns.
+1. The browser streams text from the rate-limited `portfolio-api` function. Only the server sends credentials to Gemini.
+2. Common profile, skills, resume and project questions use the latest Supabase snapshot. Other questions stream from Gemini with recent turns and relevant portfolio evidence. Standard requests start with Gemini 3.5 Flash-Lite. Detailed questions try Gemini 4 Hydrogen first. The server also supports Gemini 3.1 Flash-Lite as a fallback. It switches before streaming on busy responses or a slow start, and temporarily skips unavailable models on the same worker. Free-tier quotas vary by Google project.
 3. **Structured System Instruction**: Injects live portfolio snapshot (projects, skills, certs) as grounded ground truth to prevent hallucinations.
-4. **Tool Execution Grammar**:
-   ```json
-   [ACTION: updatePersonalInfo] { "name": "Khustar Hussain", "bio": "..." } [/ACTION]
-   ```
-   Parsed via regex and executed against context state mutators.
+4. The verified admin editor sends instructions, recent turns, pending edits and selected portfolio fields to Gemini through the admin draft endpoint. Do not enter credentials. Drafts stay in memory and need an explicit **Publish changes** click. Review generated prose and suggested features for factual accuracy.
+5. Ask FRIDAY to draft or revise profile and resume fields, projects, skills, education, certificates and social links. It can create homepage sections with cards, lists or expandable FAQs. Ask for revisions by title. The editor validates changes locally and saves the reviewed batch in one portfolio update. It cannot run arbitrary code or deploy application changes.
+6. Admin tools open the relevant dashboard tab for uploads, imports, refresh and restoring saved data. Downloading a backup uses the existing export action. Offline answers are limited to visitor chat.
 
 ---
 
@@ -91,7 +89,7 @@ graph TD
 | **Styling & Icons** | Vanilla CSS, Tailwind CSS v4, Lucide React |
 | **Backend & Cloud Database** | Supabase (PostgreSQL, JSONB, Storage) |
 | **Realtime Engine** | Supabase Realtime WebSockets & Broadcast Channels |
-| **AI LLM Engine** | Google Gemini 2.5 Flash / Gemini 2.0 Flash |
+| **AI LLM Engine** | Google Gemini via Supabase Edge Functions |
 | **Deployment & Hosting** | Vercel (CI/CD Git integration with SPA Rewrites) |
 
 ---
@@ -110,10 +108,12 @@ npm install
 ```
 
 ### 3. Configure Environment Variables
+Follow [the security setup and recovery guide](SECURITY.md) before deployment. Store the Gemini key only in Supabase Edge Function secrets. Never prefix it with `VITE_`.
+
 Create a `.env` file in the root directory:
 ```env
-# Google Gemini AI Key
-VITE_GEMINI_API_KEY=your_gemini_api_key_here
+# Optional Cloudflare Turnstile public key
+VITE_TURNSTILE_SITE_KEY=your_turnstile_site_key_here
 
 # Supabase Credentials
 VITE_SUPABASE_URL=https://your-project.supabase.co
@@ -134,7 +134,7 @@ npm run dev
 
 ### Vercel Deployment
 1. Import repository into [Vercel](https://vercel.com).
-2. Add Environment Variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_GEMINI_API_KEY`, `VITE_GOOGLE_SHEET_URL`).
+2. Add Environment Variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_TURNSTILE_SITE_KEY`, `VITE_GOOGLE_SHEET_URL`).
 3. Deploy! The `vercel.json` rewrite file handles SPA sub-routing automatically.
 
 ---

@@ -2,6 +2,7 @@ import { memo } from "react";
 import { GraduationCap, Calendar } from "lucide-react";
 
 function EducationCard({ item, isLast }) {
+  const subjects = item.coursework?.length ? item.coursework : item.subjects;
   return (
     <div className="relative flex gap-6">
       {/* Timeline Node with Glow */}
@@ -27,7 +28,7 @@ function EducationCard({ item, isLast }) {
                 : "bg-blue-50/90 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400 border border-blue-200 dark:border-blue-800/40"
             }`}
           >
-            {item.status}
+            {item.score || item.status}
           </span>
         </div>
 
@@ -43,6 +44,7 @@ function EducationCard({ item, isLast }) {
           <span>{item.duration}</span>
         </div>
 
+        {item.score && item.status && <p className="text-sm mb-2">{item.status}</p>}
         {item.description && (
           <p className="text-sm text-slate-600 dark:text-gray-300 mb-3 leading-relaxed">
             {item.description}
@@ -50,9 +52,9 @@ function EducationCard({ item, isLast }) {
         )}
 
         {/* Subject Tags */}
-        {item.subjects && (
+        {Array.isArray(subjects) && subjects.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mt-2">
-            {item.subjects.map((subject) => (
+            {subjects.map((subject) => (
               <span
                 key={subject}
                 className="px-2.5 py-0.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50/90 dark:bg-blue-950/40 rounded-full border border-blue-200/70 dark:border-blue-800/40"

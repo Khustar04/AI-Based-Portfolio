@@ -1,0 +1,5 @@
+project_id = "portfolio"
+
+[functions.portfolio-api]
+# This project uses legacy JWT anon keys. The handler also verifies the user and MFA for writes.
+verify_jwt = true

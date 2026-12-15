@@ -7,16 +7,16 @@ import { resolveSocialIcon, formatSocialHref, isBlankTarget } from "../utils/ico
 export default function ResumePage() {
   const { personalInfo, skills, projects, certifications, education, socialLinks } = usePortfolioData();
 
-  const name = personalInfo?.name || "Khustar Hussain";
+  const name = personalInfo?.name || "";
   const titles = Array.isArray(personalInfo?.titles)
     ? personalInfo.titles
     : personalInfo?.titles
     ? [personalInfo.titles]
-    : ["Java Developer", "Backend Developer"];
+    : [];
   const location = personalInfo?.location || "";
   const phone = personalInfo?.phone || "";
   const email = personalInfo?.email || "";
-  const resumeUrl = personalInfo?.resumeUrl || "/Khustar_Hussain_Resume.pdf";
+  const resumeUrl = personalInfo?.resumeUrl || "";
   const bio = personalInfo?.bio || "";
 
   const safeSkills = Array.isArray(skills) ? skills : [];
@@ -98,15 +98,15 @@ export default function ResumePage() {
           </div>
 
           <div className="flex justify-center">
-            <Button
+            {resumeUrl && <Button
               href={resumeUrl}
-              download="Khustar_Hussain_Resume.pdf"
+              download={personalInfo.resumeFileName || "Resume.pdf"}
               variant="primary"
               size="lg"
               icon={Download}
             >
               Download Resume
-            </Button>
+            </Button>}
           </div>
         </div>
 
@@ -296,15 +296,15 @@ export default function ResumePage() {
 
         {/* Download Full Resume Bottom Action */}
         <div className="text-center">
-          <Button
+          {resumeUrl && <Button
             href={resumeUrl}
-            download="Khustar_Hussain_Resume.pdf"
+            download={personalInfo.resumeFileName || "Resume.pdf"}
             variant="primary"
             size="lg"
             icon={Download}
           >
             Download Resume
-          </Button>
+          </Button>}
         </div>
       </div>
     </main>
