@@ -16,10 +16,7 @@ import {
   ArrowRight,
   Zap,
 } from "lucide-react";
-import {
-  streamGeminiResponse,
-  generateSmartOfflineResponse,
-} from "../utils/aiAssistant";
+import { streamGeminiResponse } from "../utils/aiAssistant";
 import { usePortfolioData } from "../context/PortfolioDataContext";
 
 export default function AIAssistant() {
@@ -244,9 +241,11 @@ function Chat({ portfolioData, isAdminMode }) {
     try {
       const answer = await streamGeminiResponse(userMessage, currentHistory, onChunk, portfolioData,
         AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]));
-      render(answer || generateSmartOfflineResponse(userMessage, portfolioData), true);
+      if (answer) render(answer, true);
     } catch {
-      render(generateSmartOfflineResponse(userMessage, portfolioData), true);
+      if (!controller.signal.aborted) {
+        render("Gemini AI is temporarily unavailable. Please try again in a moment.", true);
+      }
     } finally {
       cancelAnimationFrame(frame);
       if (!controller.signal.aborted) setIsLoading(false);

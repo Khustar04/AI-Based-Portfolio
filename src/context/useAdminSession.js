@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSupabase } from "../utils/supabaseClient";
-
-const ADMIN_IDLE_LIMIT = 15 * 60_000;
-const ADMIN_ACTIVITY_KEY = "portfolio_admin_last_activity_v1";
+import { ADMIN_ACTIVITY_KEY, remainingAdminSessionMs, resolveAdminActivityTimestamp } from "../utils/adminSession";
 
 export function useAdminSession() {
   const [access, setAccess] = useState("checking");
@@ -74,12 +72,13 @@ export function useAdminSession() {
     let timer;
     let lastPersisted = 0;
     const schedule = (activeAt = null) => {
-      const lastActivity = activeAt || Number(localStorage.getItem(ADMIN_ACTIVITY_KEY)) || Date.now();
-      if (!localStorage.getItem(ADMIN_ACTIVITY_KEY)) {
+      const stored = localStorage.getItem(ADMIN_ACTIVITY_KEY);
+      const lastActivity = resolveAdminActivityTimestamp(activeAt, stored);
+      if (!Number.isFinite(Number(stored)) || Number(stored) <= 0) {
         localStorage.setItem(ADMIN_ACTIVITY_KEY, String(lastActivity));
       }
       clearTimeout(timer);
-      const remaining = ADMIN_IDLE_LIMIT - (Date.now() - lastActivity);
+      const remaining = remainingAdminSessionMs(lastActivity);
       if (remaining <= 0) void signOut("local");
       else timer = setTimeout(() => void signOut("local"), remaining);
     };

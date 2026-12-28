@@ -95,18 +95,11 @@ export async function requestAdminDraft(context, history, message, signal) {
 }
 
 export async function streamGeminiResponse(userMessage, messageHistory, onChunk, liveData, signal) {
-  const answer = quickAnswer(userMessage, liveData);
-  if (answer) return answer;
-  try {
-    const history = messageHistory.slice(-5).map(turn => ({ ...turn, content: turn.content?.slice(0, 1600) }));
-    const contents = buildGeminiContents(history, userMessage);
-    const context = getSystemPrompt(liveData, history.slice(-3).map(turn => turn.content).join(" "));
-    const body = () => JSON.stringify({ context, contents });
-    while (contents.length > 1 && new Blob([body()]).size > 65536) contents.splice(0, 2);
-    const response = await portfolioRequest("chat=1", body(), false, signal);
-    return await readStream(response, onChunk);
-  } catch {
-    if (signal?.aborted) return "";
-    return generateSmartOfflineResponse(userMessage, liveData);
-  }
+  const history = messageHistory.slice(-5).map(turn => ({ ...turn, content: turn.content?.slice(0, 1600) }));
+  const contents = buildGeminiContents(history, userMessage);
+  const context = getSystemPrompt(liveData, history.slice(-3).map(turn => turn.content).join(" "));
+  const body = () => JSON.stringify({ context, contents });
+  while (contents.length > 1 && new Blob([body()]).size > 65536) contents.splice(0, 2);
+  const response = await portfolioRequest("chat=1", body(), false, signal);
+  return await readStream(response, onChunk);
 }

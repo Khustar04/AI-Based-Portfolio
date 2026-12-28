@@ -103,7 +103,7 @@ async function chatStream(req: Request, payload: { systemInstruction: object; co
     if (req.signal.aborted) break;
     attempts++;
     const controller = new AbortController();
-    const firstByte = setTimeout(() => controller.abort(), model === hydrogen ? 2100 : privileged ? 8500 : 2800);
+    const firstByte = setTimeout(() => controller.abort(), model === hydrogen ? 10000 : privileged ? 12000 : 10000);
     const signal = AbortSignal.any([controller.signal, req.signal, AbortSignal.timeout(privileged ? 30000 : 14000)]);
     try {
       const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" +
