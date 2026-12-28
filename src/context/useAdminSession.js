@@ -36,7 +36,7 @@ export function useAdminSession() {
       timer = setTimeout(check, 0);
     });
     const refresh = () => {
-      if (sessionStorage.getItem("portfolio-session")) void check();
+      if (localStorage.getItem("portfolio-session")) void check();
     };
     const interval = setInterval(refresh, 60000);
     window.addEventListener("focus", refresh);
@@ -58,6 +58,7 @@ export function useAdminSession() {
     } catch {
       // Even when the provider is offline, lock the local tab immediately.
     }
+    localStorage.removeItem("portfolio-session");
     sessionStorage.removeItem("portfolio-session");
     window.location.replace("/admin?logout=local");
   }, [client]);

@@ -12,14 +12,18 @@ export function getSupabaseCredentials() {
 export function getSupabase() {
   if (!getSupabaseCredentials().isConfigured) return null;
   if (!instance) {
-    // Recovery links may open in a new tab. Only share the one-time PKCE verifier.
-    const store = (name) => name.endsWith("-code-verifier") ? localStorage : sessionStorage;
+    // Preserve existing sessions from the previous tab-scoped storage setup.
+    if (!localStorage.getItem("portfolio-session")) {
+      const previousSession = sessionStorage.getItem("portfolio-session");
+      if (previousSession) localStorage.setItem("portfolio-session", previousSession);
+    }
+    sessionStorage.removeItem("portfolio-session");
     instance = createClient(url, key, { auth: {
       flowType: "pkce", storageKey: "portfolio-session", persistSession: true,
       storage: {
-        getItem: (name) => store(name).getItem(name),
-        setItem: (name, value) => store(name).setItem(name, value),
-        removeItem: (name) => store(name).removeItem(name),
+        getItem: (name) => localStorage.getItem(name),
+        setItem: (name, value) => localStorage.setItem(name, value),
+        removeItem: (name) => localStorage.removeItem(name),
       },
     } });
   }

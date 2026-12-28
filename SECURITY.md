@@ -21,7 +21,7 @@ select count(*) from portfolio_private.administrator; -- expected 1
 
 ## Security boundaries
 
-- The browser keeps the Supabase session in tab storage. JavaScript on that origin can read it. Keep third-party scripts to a minimum. The database independently checks the user ID, confirmation, session, eight-hour maximum age and `aal2`. The UI signs out after 15 minutes of inactivity. For emergency revocation, remove the owner binding and revoke sessions in Supabase Auth.
+- The browser keeps the Supabase session in local storage so an authenticated session survives closing and reopening the browser. JavaScript on that origin can read it. Keep third-party scripts to a minimum. The database independently checks the user ID, confirmation, session, eight-hour maximum age and `aal2`. The UI signs out after 15 minutes of inactivity. For emergency revocation, remove the owner binding and revoke sessions in Supabase Auth.
 - Public visitors can read all fields in the published row. Never store drafts, tokens or private data there. Uploads use a fixed bucket, generated names, folder scope, size, MIME and signature checks. These checks do not scan for malware. The upload audit entry records authorization before writing the object. Review failed attempts against Storage logs.
 - The database audit log is in `portfolio_private.audit`. It records the actor, operation, resource and time without the payload. Review Supabase Auth logs for login events. Limit access to both. Set a retention policy appropriate to the project.
 - The AI service limits requests per minute and rejects unapproved browser origins. Origin checks are not authentication. Gemini has no database credentials. Confirm proposed changes and verify the result before publishing.
