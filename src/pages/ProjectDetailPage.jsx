@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, ExternalLink, CheckCircle2 } from "lucide-react";
 import { GithubIcon } from "../components/icons";
@@ -16,11 +16,7 @@ export default function ProjectDetailPage() {
       String(p.id || "").trim().toLowerCase() === cleanSlug
   );
 
-  const [imgError, setImgError] = useState(false);
-
-  useEffect(() => {
-    setImgError(false);
-  }, [project?.image]);
+  const [failedImage, setFailedImage] = useState("");
 
   if (!project) {
     return (
@@ -40,7 +36,7 @@ export default function ProjectDetailPage() {
     );
   }
 
-  const hasValidImage = Boolean(project.image && !imgError);
+  const hasValidImage = Boolean(project.image && project.image !== failedImage);
 
   return (
     <main className="pt-24 pb-20 relative">
@@ -66,7 +62,7 @@ export default function ProjectDetailPage() {
               height="506"
               decoding="async"
               className="w-full h-full object-cover"
-              onError={() => setImgError(true)}
+              onError={() => setFailedImage(project.image)}
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-100 to-blue-50/50 dark:from-slate-800 dark:to-slate-900">

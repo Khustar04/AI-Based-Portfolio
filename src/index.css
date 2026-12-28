@@ -251,3 +251,9 @@ html.dark .glass-pill {
   }
 }
 
+/* Keep below-the-fold portfolio sections out of the first render workload. */
+.portfolio-deferred-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 760px;
+}
+

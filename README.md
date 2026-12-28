@@ -2,9 +2,9 @@
 
 # ⚡ AI-Powered Developer Portfolio & CMS
 
-[![Live Demo](https://img.shields.io/badge/Live-Demo-00C7B7?style=for-the-badge&logo=vercel&logoColor=white)](https://khustar-portfolio.vercel.app/)
-[![React 18](https://img.shields.io/badge/React_18-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite_6-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
+[![Live Demo](https://img.shields.io/badge/Live-Demo-00C7B7?style=for-the-badge&logo=vercel&logoColor=white)](https://khustarhussain.vercel.app/)
+[![React 19](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite_8-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com/)
 [![Google Gemini](https://img.shields.io/badge/Google_Gemini_AI-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
 [![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
@@ -23,7 +23,7 @@
 ## 🌟 Key Features
 
 ### 🤖 1. FRIDAY — Embedded Gemini AI Assistant
-- **SSE Real-Time Streaming**: Token-by-token response streaming using Native `ReadableStream` & SSE for 0 latency perceived response.
+- **SSE Real-Time Streaming**: Responses render progressively as text arrives through `ReadableStream` and server-sent events, reducing perceived wait time.
 - Both chats clear after 60 minutes without a new message. Opening the panel does not extend the deadline. Visitor history is stored locally with its expiry and checked again on reopening. Admin chat and unpublished drafts stay in memory and also clear on logout. Adjust CHAT_MINUTES in src/utils/chatHistory.js.
 - **Strict Portfolio-Oriented Guardrails**: Accurately explains Khustar's skills, projects, and architecture; rejects off-topic queries gracefully.
 - Admin mode requires verified MFA and asks for confirmation before applying AI-generated changes.
@@ -46,7 +46,7 @@
 ### 🎨 4. Ultra-Smooth Glassmorphic UI/UX
 - **Modern Glassmorphism**: Tailored backdrop filters, subtle glowing gradients, and dynamic light/dark mode toggles.
 - **Snappy Micro-Animations**: Hardware-accelerated GPU transitions (`cubic-bezier(0.16, 1, 0.3, 1)`) for buttery-smooth modal entrances and section navigation.
-- **100% Responsive Design**: Pixel-perfect on 4K desktops, laptops, tablets, and mobile screens.
+- **Responsive Layout**: Layouts adapt across desktop, tablet, and mobile widths; verify final behavior on target browsers and devices.
 
 ---
 
@@ -54,7 +54,7 @@
 
 ```mermaid
 graph TD
-    A[Client Browser / Mobile Visitor] -->|React 18 + Vite SPA| B[Portfolio State Context]
+    A[Client Browser / Mobile Visitor] -->|React 19 + Vite SPA| B[Portfolio State Context]
     B <-->|Postgres Changes| C[Supabase Cloud Realtime Channel]
     B <-->|PostgreSQL JSONB Update/Fetch| D[Supabase Database]
     B <-->|PDF / Image CDN URL| E[Supabase Storage Bucket]
@@ -84,9 +84,9 @@ graph TD
 
 | Domain | Technology |
 | :--- | :--- |
-| **Frontend Framework** | React 18 (SPA with React Router v7) |
-| **Build Tool & Bundler** | Vite 6 |
-| **Styling & Icons** | Vanilla CSS, Tailwind CSS v4, Lucide React |
+| **Frontend Framework** | React 19 (SPA with React Router v7) |
+| **Build Tool & Bundler** | Vite 8 |
+| **Styling & Icons** | Custom CSS, Tailwind CSS v4, Lucide React |
 | **Backend & Cloud Database** | Supabase (PostgreSQL, JSONB, Storage) |
 | **Realtime Engine** | Supabase Realtime WebSockets & Broadcast Channels |
 | **AI LLM Engine** | Google Gemini via Supabase Edge Functions |
@@ -128,6 +128,15 @@ VITE_GOOGLE_SHEET_URL=your_google_apps_script_url_here
 npm run dev
 ```
 
+### 5. Run Quality Checks
+```bash
+npm run lint
+npm test
+npm audit
+npm run build
+```
+GitHub Actions runs these checks on pushes and pull requests to `main` with Node.js 22 and 24.
+
 ---
 
 ## 🚢 Deployment Guide
@@ -140,7 +149,7 @@ npm run dev
 ---
 
 ## 📄 License
-This project is open source and available under the [MIT License](LICENSE).
+No `LICENSE` file is currently included. The owner must choose a license before others can reuse or redistribute this project.
 
 <div align="center">
   <b>Designed & Engineered with ❤️ by <a href="https://github.com/Khustar04">Khustar Hussain</a></b>

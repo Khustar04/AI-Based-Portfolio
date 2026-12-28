@@ -92,7 +92,7 @@ export default function HomePage() {
       {/* Skills Section with Glass Ambient Styling */}
       <section
         id="skills"
-        className="relative py-20 md:py-28 bg-slate-100/60 dark:bg-slate-900/40 backdrop-blur-xs border-y border-slate-200/80 dark:border-slate-800/60 transition-colors duration-300 overflow-hidden"
+        className="portfolio-deferred-section relative py-20 md:py-28 bg-slate-100/60 dark:bg-slate-900/40 border-y border-slate-200/80 dark:border-slate-800/60 transition-colors duration-300 overflow-hidden"
       >
         <div className="absolute top-1/2 -left-32 w-80 h-80 rounded-full ambient-glow-1 -z-10" />
         <DecorativeCurves variant="section" className="top-0 left-0 w-full opacity-50" />
@@ -121,7 +121,7 @@ export default function HomePage() {
       {/* Projects Section */}
       <section
         id="projects"
-        className="relative py-20 md:py-28 transition-colors duration-300 overflow-hidden"
+        className="portfolio-deferred-section relative py-20 md:py-28 transition-colors duration-300 overflow-hidden"
       >
         <div className="absolute top-1/3 -right-32 w-96 h-96 rounded-full ambient-glow-2 -z-10" />
         <div className="max-w-[1200px] mx-auto px-6 relative z-10">
@@ -179,7 +179,7 @@ export default function HomePage() {
       {/* Certifications Section */}
       <section
         id="certifications"
-        className="relative py-20 md:py-28 bg-slate-100/60 dark:bg-slate-900/40 backdrop-blur-xs border-y border-slate-200/80 dark:border-slate-800/60 transition-colors duration-300 overflow-hidden"
+        className="portfolio-deferred-section relative py-20 md:py-28 bg-slate-100/60 dark:bg-slate-900/40 border-y border-slate-200/80 dark:border-slate-800/60 transition-colors duration-300 overflow-hidden"
       >
         <div className="absolute bottom-10 left-1/4 w-80 h-80 rounded-full ambient-glow-2 -z-10" />
         <DecorativeCurves variant="section" className="top-0 left-0 w-full opacity-50" />
@@ -208,7 +208,7 @@ export default function HomePage() {
       {/* Education Section */}
       <section
         id="education"
-        className="relative py-20 md:py-28 transition-colors duration-300"
+        className="portfolio-deferred-section relative py-20 md:py-28 transition-colors duration-300"
       >
         <div className="max-w-[1200px] mx-auto px-6">
           <SectionHeading
@@ -240,7 +240,7 @@ export default function HomePage() {
       {/* Centered Contact Section with Perfectly Symmetrical Badges */}
       <section
         id="contact"
-        className="relative py-20 md:py-28 bg-slate-50/70 dark:bg-slate-900/60 backdrop-blur-xs border-t border-gray-200/80 dark:border-slate-800/80 transition-colors duration-300 overflow-hidden"
+        className="portfolio-deferred-section relative py-20 md:py-28 bg-slate-50/70 dark:bg-slate-900/60 border-t border-gray-200/80 dark:border-slate-800/80 transition-colors duration-300 overflow-hidden"
       >
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] rounded-full ambient-glow-3 -z-10" />
         <DecorativeCurves variant="section" className="top-0 left-0 w-full opacity-50" />

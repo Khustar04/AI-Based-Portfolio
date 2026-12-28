@@ -329,11 +329,20 @@ function AdminDashboard() {
 
     const reader = new FileReader();
     reader.addEventListener("load", () => {
+      if (!reader.result) {
+        showToast("Could not read this image. Please choose it again.", "error");
+        if (inputElement) inputElement.value = "";
+        return;
+      }
       setCrop({ x: 0, y: 0 });
       setZoom(1);
       setCroppedAreaPixels(null);
-      setCropImageSrc(reader.result?.toString() || "");
+      setCropImageSrc(reader.result.toString());
       setIsCropModalOpen(true);
+      if (inputElement) inputElement.value = "";
+    });
+    reader.addEventListener("error", () => {
+      showToast("Could not read this image. Please choose it again.", "error");
       if (inputElement) inputElement.value = "";
     });
     reader.readAsDataURL(file);
@@ -342,22 +351,22 @@ function AdminDashboard() {
   const processCroppedImage = async () => {
     if (!cropImageSrc || !croppedAreaPixels) return;
 
-    setIsCropModalOpen(false);
     setIsUploadingProjectImage(true);
-    
     try {
       const croppedBlob = await getCroppedImg(cropImageSrc, croppedAreaPixels);
+      if (croppedBlob.size > 3145728) throw new Error("The cropped image is still too large. Zoom in and try again.");
       const fileToUpload = new File([croppedBlob], "cropped-project.jpg", { type: "image/jpeg" });
 
       const image = await uploadImageFile(fileToUpload, "projects");
       setProjectForm((prev) => ({ ...prev, image }));
+      setIsCropModalOpen(false);
+      setCropImageSrc(null);
       showToast("Project poster uploaded.");
     } catch (err) {
       console.error("Project poster upload error:", err);
       showToast("Failed to process image: " + (err.message || "Unknown error"), "error");
     } finally {
       setIsUploadingProjectImage(false);
-      setCropImageSrc(null);
     }
   };
 
@@ -862,7 +871,7 @@ function AdminDashboard() {
   // MAIN ADMIN DASHBOARD
   // =============================================================
   return (
-    <main className="pt-24 pb-20 px-4 md:px-8 max-w-7xl mx-auto min-h-screen">
+    <main className="pt-8 pb-20 px-4 md:px-8 max-w-7xl mx-auto min-h-screen">
       {resumeImport && (
         <ResumeImport {...resumeImport} onCancel={cancelImport} onPublish={publishResume} />
       )}
@@ -2242,7 +2251,7 @@ function AdminDashboard() {
       {/* MODAL: IMAGE CROP */}
       {/* ============================================================= */}
       {isCropModalOpen && cropImageSrc && (
-        <div className="fixed inset-0 z-[60] flex flex-col p-4 bg-black/80 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-label="Crop project banner" className="fixed inset-0 z-[60] flex flex-col p-4 bg-black/80 backdrop-blur-sm">
           <div className="flex-1 relative w-full h-full max-w-5xl mx-auto mt-4 rounded-t-2xl overflow-hidden bg-slate-950">
             <Cropper
               image={cropImageSrc}
@@ -2269,6 +2278,7 @@ function AdminDashboard() {
             </div>
             <div className="flex items-center gap-3 w-full md:w-auto justify-end">
               <button
+                disabled={isUploadingProjectImage}
                 onClick={() => {
                   setIsCropModalOpen(false);
                   setCropImageSrc(null);
@@ -2408,7 +2418,7 @@ function AdminDashboard() {
               {/* Project Image */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Project Poster / Image (Upload File or Image URL)
+                  Project Banner / Image (Upload File or Image URL)
                 </label>
                 <div className="flex flex-wrap items-center gap-3">
                   <input
@@ -2417,7 +2427,7 @@ function AdminDashboard() {
                     onChange={(e) =>
                       setProjectForm({ ...projectForm, image: e.target.value })
                     }
-                    placeholder="Image URL or upload file below..."
+                    placeholder="Paste an image URL or upload a banner..."
                     className="flex-1 px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                   <label
@@ -2453,6 +2463,9 @@ function AdminDashboard() {
                   </div>
                 )}
 
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  Upload a wide 16:9 image. Crops are optimized to 1600 × 900 before upload.
+                </p>
                 {projectForm.image && (
                   <div className="mt-3 flex items-center gap-3 p-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl">
                     <img

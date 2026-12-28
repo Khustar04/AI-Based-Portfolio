@@ -221,7 +221,8 @@ function Chat({ portfolioData, isAdminMode }) {
     setInput("");
 
     const history = expired() ? [] : messages;
-    const currentHistory = [...history, { role: "user", content: userMessage }];
+    // Keep live React state within the same bounded window as persisted chat history.
+    const currentHistory = [...history, { role: "user", content: userMessage }].slice(-39);
     const deadline = touch();
     saveHistory(currentHistory, deadline);
     setMessages([...currentHistory, { role: "assistant", content: "" }]);
@@ -320,7 +321,7 @@ function Chat({ portfolioData, isAdminMode }) {
               line = headerMatch[2].trim();
             }
 
-            const bulletMatch = line.match(/^(\s*)([•\-\*\+])\s+(.*)$/);
+            const bulletMatch = line.match(/^(\s*)([•*+-])\s+(.*)$/);
             const isBullet = !isHeader && Boolean(bulletMatch);
             if (isBullet && bulletMatch) {
               line = bulletMatch[3].trim();
@@ -358,7 +359,7 @@ function Chat({ portfolioData, isAdminMode }) {
 
               while ((m = inlineRegex.exec(text)) !== null) {
                 if (m.index > last) {
-                  parts.push({ type: "text", val: text.substring(last, m.index).replace(/[\*#_]{2,}/g, "") });
+                  parts.push({ type: "text", val: text.substring(last, m.index).replace(/[*#_]{2,}/g, "") });
                 }
 
                 if (m[2] || m[3]) {
@@ -373,7 +374,7 @@ function Chat({ portfolioData, isAdminMode }) {
               }
 
               if (last < text.length) {
-                parts.push({ type: "text", val: text.substring(last).replace(/[\*#_]{2,}/g, "") });
+                parts.push({ type: "text", val: text.substring(last).replace(/[*#_]{2,}/g, "") });
               }
 
               return parts.map((seg, segIdx) => {
@@ -485,6 +486,8 @@ function Chat({ portfolioData, isAdminMode }) {
       >
         <button
           onClick={handleButtonClick}
+          aria-expanded={isOpen}
+          aria-controls={isAdminMode ? undefined : "visitor-assistant-panel"}
           className={`w-14 h-14 rounded-full flex items-center justify-center border border-slate-200/90 dark:border-slate-700/80 shadow-xl transition-all duration-200 cursor-pointer ${
             isOpen
               ? "bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white rotate-90"
@@ -525,6 +528,9 @@ function Chat({ portfolioData, isAdminMode }) {
       ) : (
       /* Visitor chat */
       <div
+        id="visitor-assistant-panel"
+        aria-hidden={!isOpen}
+        inert={!isOpen}
         style={{
           position: "fixed",
           left: isRightSide ? "auto" : `${Math.max(16, Math.min(posX, (typeof window !== "undefined" ? window.innerWidth : 1200) - 430))}px`,

@@ -56,8 +56,11 @@ export default function AdminAccess({ access, logout }) {
         const captchaToken = fields.get("cf-turnstile-response") || undefined;
         if (siteKey && !captchaToken) return setMessage("Complete the security check first.");
         if (forgot) {
+          const recoveryRedirect = import.meta.env.PROD
+            ? "https://khustarhussain.vercel.app/admin"
+            : new URL("/admin", window.location.origin).toString();
           const { error } = await client.auth.resetPasswordForEmail(email, {
-            redirectTo: window.location.origin + "/admin", captchaToken,
+            redirectTo: recoveryRedirect, captchaToken,
           });
           if (error) throw error;
           setMessage("If eligible, you’ll receive a recovery link. Open it in this browser.");
@@ -88,8 +91,14 @@ export default function AdminAccess({ access, logout }) {
         await logout();
         window.location.replace("/admin");
       }
-    } catch {
-      setMessage("Verification failed. Check your details or try again later.");
+    } catch (error) {
+      if (access === "login" && forgot) {
+        if (error?.status === 429) setMessage("Too many recovery requests. Wait a few minutes, then try again.");
+        else if (error instanceof TypeError) setMessage("Could not reach the authentication service. Check your connection and try again.");
+        else setMessage("Could not start password recovery. Check the Supabase recovery URL configuration and try again.");
+      } else {
+        setMessage("Verification failed. Check your details or try again later.");
+      }
     } finally {
       if (widget.current != null) window.turnstile?.reset(widget.current);
       setBusy(false);

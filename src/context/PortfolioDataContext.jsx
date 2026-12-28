@@ -69,9 +69,15 @@ export function PortfolioDataProvider({ children }) {
     const check = () => { if (!document.hidden) void refresh(); };
     const requests = sequence.current;
     const initial = setTimeout(refresh, 0);
+    let hasConnected = false;
     const realtime = client?.channel("portfolio_live_channel")
       .on("postgres_changes", { event: "*", schema: "public", table: "portfolio_data" }, check)
-      .subscribe(status => { if (status === "SUBSCRIBED") check(); });
+      .subscribe(status => {
+        // The initial read is already in flight. Avoid replacing it with a
+        // second read when the first realtime connection comes online.
+        if (status === "SUBSCRIBED" && hasConnected) check();
+        if (status === "SUBSCRIBED") hasConnected = true;
+      });
     const tabs = window.BroadcastChannel ? new BroadcastChannel("portfolio_state_broadcast") : null;
     channel.current = tabs;
     tabs?.addEventListener("message", check);
@@ -94,15 +100,6 @@ export function PortfolioDataProvider({ children }) {
   }, [refresh]);
 
   const { personalInfo, projects, skills, certifications, education, socialLinks } = row?.payload || {};
-  useEffect(() => {
-    const profile = !loadError && personalInfo;
-    document.title = [profile?.name, profile?.titles?.[0]].filter(Boolean).join(" | ") || "Portfolio";
-    const meta = { author: profile?.name, description: profile?.shortBio || profile?.bio,
-      keywords: Array.isArray(profile?.titles) ? profile.titles.join(", ") : "" };
-    for (const [name, value] of Object.entries(meta)) {
-      document.querySelector('meta[name="' + name + '"]')?.setAttribute("content", value || "");
-    }
-  }, [personalInfo, loadError]);
 
   const syncNowToCloud = async () => ({ success: await refresh(), message: "Could not refresh from Supabase." });
   const uploadImageFile = uploadImageToSupabase;
@@ -527,11 +524,32 @@ export function PortfolioDataProvider({ children }) {
   };
 
   if (!row || loadError) {
+    if (loadError) {
+      return (
+        <main className="min-h-screen grid place-items-center p-6 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white">
+          <div className="text-center space-y-4">
+            <p role="alert">{loadError}</p>
+            <button type="button" className="rounded-xl bg-blue-600 text-white px-5 py-2" onClick={refresh}>Try again</button>
+          </div>
+        </main>
+      );
+    }
+
     return (
-      <main className="min-h-screen grid place-items-center p-6 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white">
-        <div className="text-center space-y-4">
-          <p role={loadError ? "alert" : "status"}>{loadError || "Loading portfolio..."}</p>
-          {loadError && <button type="button" className="rounded-xl bg-blue-600 text-white px-5 py-2" onClick={refresh}>Try again</button>}
+      <main className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white" aria-busy="true">
+        <p role="status" className="sr-only">Loading portfolio</p>
+        <div aria-hidden="true" className="mx-auto max-w-[1200px] px-6 pt-8 pb-12 animate-pulse motion-reduce:animate-none">
+          <div className="h-14 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80 mb-8" />
+          <div className="grid md:grid-cols-2 gap-8 items-center min-h-[440px]">
+            <div className="mx-auto h-72 w-64 md:h-[390px] md:w-80 rounded-3xl bg-slate-200/80 dark:bg-slate-800/80" />
+            <div className="space-y-5">
+              <div className="h-5 w-28 rounded-full bg-slate-200 dark:bg-slate-800" />
+              <div className="h-12 w-4/5 rounded-xl bg-slate-200 dark:bg-slate-800" />
+              <div className="h-5 w-3/5 rounded-lg bg-slate-200 dark:bg-slate-800" />
+              <div className="h-24 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80" />
+              <div className="flex gap-3"><div className="h-11 w-32 rounded-xl bg-slate-200 dark:bg-slate-800" /><div className="h-11 w-32 rounded-xl bg-slate-200 dark:bg-slate-800" /></div>
+            </div>
+          </div>
         </div>
       </main>
     );

@@ -1,15 +1,10 @@
-import { useState, useEffect, memo } from "react";
+import { useState, memo } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { Link } from "react-router-dom";
 
 function ProjectCard({ project }) {
   const image = project?.image || "";
-  const [imgError, setImgError] = useState(false);
-
-  // Reset imgError if image prop changes (e.g. after upload or cloud sync)
-  useEffect(() => {
-    setImgError(false);
-  }, [image]);
+  const [failedImage, setFailedImage] = useState("");
 
   if (!project) return null;
 
@@ -18,7 +13,7 @@ function ProjectCard({ project }) {
   const technologies = Array.isArray(project.technologies) ? project.technologies : [];
   const features = Array.isArray(project.features) ? project.features : [];
   const slug = project.slug || project.id || "";
-  const hasValidImage = Boolean(image && !imgError);
+  const hasValidImage = Boolean(image && image !== failedImage);
 
   return (
     <div className="group h-full bg-white dark:bg-slate-800/50 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/60 rounded-2xl overflow-hidden transition-all duration-300 shadow-md shadow-slate-200/60 dark:shadow-none hover:shadow-2xl hover:shadow-blue-500/15 hover:border-blue-400 dark:hover:border-blue-500 hover:-translate-y-1.5 flex flex-col">
@@ -34,7 +29,7 @@ function ProjectCard({ project }) {
               loading="lazy"
               decoding="async"
               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              onError={() => setImgError(true)}
+              onError={() => setFailedImage(image)}
             />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-100 to-blue-50/50 dark:from-slate-800/90 dark:to-slate-800/60 p-4">

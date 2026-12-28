@@ -18,8 +18,6 @@ import {
   FolderGit2,
   Mail,
   Phone,
-  Send,
-  MessageSquare,
 } from "lucide-react";
 import {
   GithubIcon,

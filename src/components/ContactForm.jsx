@@ -8,7 +8,7 @@ export default function ContactForm() {
     subject: "",
     message: "",
   });
-  const [status, setStatus] = useState("idle"); // idle, loading, success, error
+  const [status, setStatus] = useState("idle"); // idle, loading, success, error, unconfirmed
   const [errorMessage, setErrorMessage] = useState("");
   const [errors, setErrors] = useState({});
 
@@ -53,7 +53,12 @@ export default function ContactForm() {
         mode: "no-cors",
         signal: AbortSignal.timeout(20000),
       });
-      if (response.type !== "opaque" && !response.ok) throw new Error("Submission failed");
+      if (response.type === "opaque") {
+        // no-cors hides the response status, so a resolved fetch is not proof of delivery.
+        setStatus("unconfirmed");
+        return;
+      }
+      if (!response.ok) throw new Error("Submission failed");
 
       setStatus("success");
       setFormData({ name: "", email: "", subject: "", message: "" });
@@ -90,7 +95,7 @@ export default function ContactForm() {
             Message submitted
           </h3>
           <p className="text-gray-600 dark:text-gray-300 text-sm max-w-sm mx-auto mb-6">
-            Your request was sent. Delivery could not be confirmed. For urgent messages, please email directly.
+            Your message was accepted by the contact service.
           </p>
           <button
             onClick={() => setStatus("idle")}
@@ -101,6 +106,11 @@ export default function ContactForm() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5">
+          {status === "unconfirmed" && (
+            <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              The request was sent, but this form cannot confirm delivery. Your details are still here; you can retry or use the email listed above.
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
               <label htmlFor="contact-name" className="block text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wider mb-2">
@@ -115,10 +125,12 @@ export default function ContactForm() {
                 value={formData.name}
                 onChange={handleChange}
                 disabled={status === "loading"}
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "contact-name-error" : undefined}
                 className={inputClasses("name")}
               />
               {errors.name && (
-                <p className="text-red-500 text-xs mt-1.5">{errors.name}</p>
+                <p id="contact-name-error" role="alert" className="text-red-500 text-xs mt-1.5">{errors.name}</p>
               )}
             </div>
             <div>
@@ -134,10 +146,12 @@ export default function ContactForm() {
                 value={formData.email}
                 onChange={handleChange}
                 disabled={status === "loading"}
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby={errors.email ? "contact-email-error" : undefined}
                 className={inputClasses("email")}
               />
               {errors.email && (
-                <p className="text-red-500 text-xs mt-1.5">{errors.email}</p>
+                <p id="contact-email-error" role="alert" className="text-red-500 text-xs mt-1.5">{errors.email}</p>
               )}
             </div>
           </div>
@@ -154,10 +168,12 @@ export default function ContactForm() {
               value={formData.subject}
               onChange={handleChange}
               disabled={status === "loading"}
+              aria-invalid={Boolean(errors.subject)}
+              aria-describedby={errors.subject ? "contact-subject-error" : undefined}
               className={inputClasses("subject")}
             />
             {errors.subject && (
-              <p className="text-red-500 text-xs mt-1.5">{errors.subject}</p>
+              <p id="contact-subject-error" role="alert" className="text-red-500 text-xs mt-1.5">{errors.subject}</p>
             )}
           </div>
 
@@ -173,10 +189,12 @@ export default function ContactForm() {
               value={formData.message}
               onChange={handleChange}
               disabled={status === "loading"}
+              aria-invalid={Boolean(errors.message)}
+              aria-describedby={errors.message ? "contact-message-error" : undefined}
               className={`${inputClasses("message")} resize-none`}
             />
             {errors.message && (
-              <p className="text-red-500 text-xs mt-1.5">{errors.message}</p>
+              <p id="contact-message-error" role="alert" className="text-red-500 text-xs mt-1.5">{errors.message}</p>
             )}
           </div>
 
@@ -200,7 +218,7 @@ export default function ContactForm() {
             ) : (
               <>
                 <Send size={20} />
-                Send Message
+                {status === "unconfirmed" ? "Retry sending message" : "Send Message"}
               </>
             )}
           </button>

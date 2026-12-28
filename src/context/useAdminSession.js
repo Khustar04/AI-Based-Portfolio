@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSupabase } from "../utils/supabaseClient";
 
+const ADMIN_IDLE_LIMIT = 15 * 60_000;
+const ADMIN_ACTIVITY_KEY = "portfolio_admin_last_activity_v1";
+
 export function useAdminSession() {
   const [access, setAccess] = useState("checking");
   const [recovery, setRecovery] = useState(false);
@@ -26,6 +29,7 @@ export function useAdminSession() {
       if (!session) {
         setAccess("login");
         setRecovery(false);
+        localStorage.removeItem(ADMIN_ACTIVITY_KEY);
         return;
       }
       if (event === "PASSWORD_RECOVERY") setRecovery(true);
@@ -58,6 +62,7 @@ export function useAdminSession() {
     } catch {
       // Even when the provider is offline, lock the local tab immediately.
     }
+    localStorage.removeItem(ADMIN_ACTIVITY_KEY);
     localStorage.removeItem("portfolio-session");
     sessionStorage.removeItem("portfolio-session");
     window.location.replace("/admin?logout=local");
@@ -67,21 +72,47 @@ export function useAdminSession() {
   useEffect(() => {
     if (!isAdminAuthenticated) return;
     let timer;
-    const reset = () => {
+    let lastPersisted = 0;
+    const schedule = (activeAt = null) => {
+      const lastActivity = activeAt || Number(localStorage.getItem(ADMIN_ACTIVITY_KEY)) || Date.now();
+      if (!localStorage.getItem(ADMIN_ACTIVITY_KEY)) {
+        localStorage.setItem(ADMIN_ACTIVITY_KEY, String(lastActivity));
+      }
       clearTimeout(timer);
-      timer = setTimeout(() => void signOut("local"), 15 * 60000);
+      const remaining = ADMIN_IDLE_LIMIT - (Date.now() - lastActivity);
+      if (remaining <= 0) void signOut("local");
+      else timer = setTimeout(() => void signOut("local"), remaining);
     };
-    reset();
+    const markActivity = () => {
+      const now = Date.now();
+      if (now - lastPersisted >= 1000) {
+        localStorage.setItem(ADMIN_ACTIVITY_KEY, String(now));
+        lastPersisted = now;
+      }
+      schedule(now);
+    };
+    const syncActivity = (event) => {
+      if (event.key === ADMIN_ACTIVITY_KEY) schedule();
+    };
+    schedule();
     const events = ["keydown", "pointerdown", "wheel"];
-    events.forEach((event) => window.addEventListener(event, reset));
+    events.forEach((event) => window.addEventListener(event, markActivity, { passive: true }));
+    window.addEventListener("storage", syncActivity);
+    window.addEventListener("pageshow", schedule);
+    window.addEventListener("focus", schedule);
+    document.addEventListener("visibilitychange", schedule);
     return () => {
       clearTimeout(timer);
-      events.forEach((event) => window.removeEventListener(event, reset));
+      events.forEach((event) => window.removeEventListener(event, markActivity));
+      window.removeEventListener("storage", syncActivity);
+      window.removeEventListener("pageshow", schedule);
+      window.removeEventListener("focus", schedule);
+      document.removeEventListener("visibilitychange", schedule);
     };
   }, [signOut, isAdminAuthenticated]);
 
   return {
     isAdminAuthenticated, logoutAdmin: () => signOut("global"),
-    adminAccess: !client ? "unavailable" : recovery && access === "admin" ? "recover" : access,
+    adminAccess: !client ? "unavailable" : recovery && ["admin", "mfa"].includes(access) ? "recover" : access,
   };
 }

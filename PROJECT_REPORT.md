@@ -2,7 +2,7 @@
 **Project Name:** AI-Powered Developer Portfolio & Real-Time CMS  
 **Author / Developer:** Khustar Hussain  
 **Role:** Full-Stack Software Engineer / Java Backend Developer  
-**Core Technologies:** React 18, Vite 6, Supabase (PostgreSQL + Realtime WebSockets + Cloud Storage), Google Gemini 2.5 Flash API, Tailwind CSS.
+**Core Technologies:** React 19, Vite 8, Supabase (PostgreSQL + Realtime WebSockets + Cloud Storage), server-side Gemini models through a Supabase Edge Function, Tailwind CSS v4.
 
 ---
 
@@ -16,8 +16,8 @@ Traditional developer portfolios suffer from three major issues:
 
 ### 💡 The Solution:
 An **AI-First Reactive Portfolio Platform** combining:
-- A conversational AI assistant (**FRIDAY**) backed by Google Gemini 2.5 Flash that answers questions about the candidate in real-time.
-- A **Supabase Auth and MFA protected CMS Control Panel** with zero-downtime updates.
+- A conversational AI assistant (**FRIDAY**) backed by server-side Gemini models that answers questions about the candidate.
+- A **Supabase Auth and MFA protected CMS Control Panel** that publishes content updates without rebuilding the frontend.
 - A **3-Layer Real-Time WebSocket Synchronization Engine** backed by Supabase that syncs data across all connected client devices globally without page reload.
 - **Custom Resume PDF Cloud Management** allowing instant resume updates directly to CDN storage.
 
@@ -28,7 +28,7 @@ An **AI-First Reactive Portfolio Platform** combining:
 ```
 +-------------------------------------------------------------------------+
 |                              CLIENT TIER                                |
-|  React 18 + Vite SPA | React Router v7 | Tailwind CSS | Glassmorphism    |
+|  React 19 + Vite SPA | React Router v7 | Tailwind CSS | Glassmorphism    |
 +------------------------------------+------------------------------------+
                                      |
            +-------------------------+-------------------------+
@@ -36,7 +36,7 @@ An **AI-First Reactive Portfolio Platform** combining:
            v                                                   v
 +------------------------+                           +--------------------+
 |    AI ASSISTANT TIER   |                           |    DATABASE TIER   |
-| Google Gemini 2.5 Flash|                           | Supabase Cloud     |
+| Server-side Gemini models|                         | Supabase Cloud     |
 | SSE Streaming Reader   |                           | PostgreSQL (JSONB) |
 | In-Context Knowledge   |                           | Storage Bucket     |
 | 30-Turn Memory Buffer  |                           | WebSockets Server  |
@@ -96,7 +96,7 @@ An **AI-First Reactive Portfolio Platform** combining:
 
 ### Q1: "How did you implement real-time streaming in your AI Assistant?"
 > **Model Answer:**  
-> *"I implemented Server-Sent Events (SSE) streaming using Google Gemini 2.5 Flash API. Instead of waiting for the full response payload, I read the HTTP response stream chunk-by-chunk using `ReadableStream` and `TextDecoder`. As each token chunk arrives, it updates React state, giving the user a real-time typing animation with sub-150ms perceived latency."*
+> *"I implemented Server-Sent Events (SSE) streaming through a Supabase Edge Function. The browser reads the HTTP response chunk-by-chunk using `ReadableStream` and `TextDecoder`, then updates the conversation as text arrives instead of waiting for the full response."*
 
 ### Q2: "How does the AI remember previous conversation context across multiple turns?"
 > **Model Answer:**  
