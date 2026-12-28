@@ -2,7 +2,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 
 const env = (name: string) => Deno.env.get(name) || "";
-const origins = env("PORTFOLIO_ORIGINS").split(",").map((s) => s.trim()).filter(Boolean);
+const origins = [...new Set([
+  ...env("PORTFOLIO_ORIGINS").split(",").map((s) => s.trim()).filter(Boolean),
+  "https://khustarhussain.vercel.app",
+])];
 const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
