@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSupabase } from "../utils/supabaseClient";
-import { ADMIN_ACTIVITY_KEY, remainingAdminSessionMs, resolveAdminActivityTimestamp } from "../utils/adminSession";
 
 export function useAdminSession() {
   const [access, setAccess] = useState("checking");
@@ -8,7 +7,7 @@ export function useAdminSession() {
   const client = getSupabase();
 
   useEffect(() => {
-    for (const key of ["portfolio_ai_chat_history_v1", "portfolio_admin_pin_v1", "portfolio_admin_auth_v1", "portfolio_supabase_url", "portfolio_supabase_key"]) {
+    for (const key of ["portfolio_ai_chat_history_v1", "portfolio_admin_pin_v1", "portfolio_admin_auth_v1", "portfolio_supabase_url", "portfolio_supabase_key", "portfolio_admin_last_activity_v1"]) {
       localStorage.removeItem(key);
     }
     if (!client) return;
@@ -27,7 +26,6 @@ export function useAdminSession() {
       if (!session) {
         setAccess("login");
         setRecovery(false);
-        localStorage.removeItem(ADMIN_ACTIVITY_KEY);
         return;
       }
       if (event === "PASSWORD_RECOVERY") setRecovery(true);
@@ -60,56 +58,12 @@ export function useAdminSession() {
     } catch {
       // Even when the provider is offline, lock the local tab immediately.
     }
-    localStorage.removeItem(ADMIN_ACTIVITY_KEY);
     localStorage.removeItem("portfolio-session");
     sessionStorage.removeItem("portfolio-session");
     window.location.replace("/admin?logout=local");
   }, [client]);
 
   const isAdminAuthenticated = Boolean(client && access === "admin" && !recovery);
-  useEffect(() => {
-    if (!isAdminAuthenticated) return;
-    let timer;
-    let lastPersisted = 0;
-    const schedule = (activeAt = null) => {
-      const stored = localStorage.getItem(ADMIN_ACTIVITY_KEY);
-      const lastActivity = resolveAdminActivityTimestamp(activeAt, stored);
-      if (!Number.isFinite(Number(stored)) || Number(stored) <= 0) {
-        localStorage.setItem(ADMIN_ACTIVITY_KEY, String(lastActivity));
-      }
-      clearTimeout(timer);
-      const remaining = remainingAdminSessionMs(lastActivity);
-      if (remaining <= 0) void signOut("local");
-      else timer = setTimeout(() => void signOut("local"), remaining);
-    };
-    const markActivity = () => {
-      const now = Date.now();
-      if (now - lastPersisted >= 1000) {
-        localStorage.setItem(ADMIN_ACTIVITY_KEY, String(now));
-        lastPersisted = now;
-      }
-      schedule(now);
-    };
-    const syncActivity = (event) => {
-      if (event.key === ADMIN_ACTIVITY_KEY) schedule();
-    };
-    schedule();
-    const events = ["keydown", "pointerdown", "wheel"];
-    events.forEach((event) => window.addEventListener(event, markActivity, { passive: true }));
-    window.addEventListener("storage", syncActivity);
-    window.addEventListener("pageshow", schedule);
-    window.addEventListener("focus", schedule);
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      clearTimeout(timer);
-      events.forEach((event) => window.removeEventListener(event, markActivity));
-      window.removeEventListener("storage", syncActivity);
-      window.removeEventListener("pageshow", schedule);
-      window.removeEventListener("focus", schedule);
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [signOut, isAdminAuthenticated]);
-
   return {
     isAdminAuthenticated, logoutAdmin: () => signOut("global"),
     adminAccess: !client ? "unavailable" : recovery && ["admin", "mfa"].includes(access) ? "recover" : access,

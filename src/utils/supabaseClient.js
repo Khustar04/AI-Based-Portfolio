@@ -19,7 +19,7 @@ export function getSupabase() {
     }
     sessionStorage.removeItem("portfolio-session");
     instance = createClient(url, key, { auth: {
-      flowType: "pkce", storageKey: "portfolio-session", persistSession: true,
+      flowType: "pkce", storageKey: "portfolio-session", persistSession: true, autoRefreshToken: true,
       storage: {
         getItem: (name) => localStorage.getItem(name),
         setItem: (name, value) => localStorage.setItem(name, value),
